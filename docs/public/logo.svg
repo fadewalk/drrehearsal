@@ -1,6 +1,12 @@
 <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="drrehearsal">
+  <title>drrehearsal</title>
   <rect width="64" height="64" rx="15" fill="#ea580c"/>
-  <g transform="translate(0.64 0.64) scale(0.98)">
-    <path fill="#ffffff" fill-rule="evenodd" d="M23.2 11.6A24.2 20.4 0 0 1 23.2 52.4L17.1 52.4A0.9 0.9 0 0 1 16.2 51.5L16.2 12.5A0.9 0.9 0 0 1 17.1 11.6ZM27.6 20.8L36.8 20.8A1.8 1.8 0 0 1 38.6 22.6L38.6 41.4A1.8 1.8 0 0 1 36.8 43.2L27.6 43.2A1.8 1.8 0 0 1 25.8 41.4L25.8 22.6A1.8 1.8 0 0 1 27.6 20.8Z"/>
+  <clipPath id="slate"><rect x="8" y="9.5" width="48" height="14"/></clipPath>
+  <g clip-path="url(#slate)" fill="#ffffff">
+    <path d="M-5.5 23.5L8 9.5H18L4.5 23.5Z"/>
+    <path d="M13.5 23.5L27 9.5H37L23.5 23.5Z"/>
+    <path d="M32.5 23.5L46 9.5H56L42.5 23.5Z"/>
+    <path d="M51.5 23.5L65 9.5H75L61.5 23.5Z"/>
   </g>
+  <path fill="#ffffff" d="M8 25.5H56V48A5 5 0 0 1 51 53H13A5 5 0 0 1 8 48Z"/>
 </svg>
