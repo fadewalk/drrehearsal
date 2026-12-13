@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+      - name: Validate examples
+        run: |
+          go build -o /tmp/rehearsal ./cmd/rehearsal
+          /tmp/rehearsal validate examples/01-hello.yaml
+          /tmp/rehearsal validate examples/02-mysql-failover.yaml
+          /tmp/rehearsal validate examples/03-k8s-node-drain.yaml
+          /tmp/rehearsal validate examples/04-site-switch.yaml
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+
+      - name: Run the hello drill end to end
+        run: |
+          go build -o /tmp/rehearsal ./cmd/rehearsal
+          /tmp/rehearsal run examples/01-hello.yaml --yes --evidence-dir /tmp/evidence --db /tmp/r.db
+          RUN_ID=$(ls /tmp/evidence | head -1)
+          /tmp/rehearsal verify "$RUN_ID" --evidence-dir /tmp/evidence
+          /tmp/rehearsal report "$RUN_ID" --db /tmp/r.db --html /tmp/report.html
+          test -s /tmp/report.html

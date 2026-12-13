@@ -1,0 +1,51 @@
+version: 2
+
+project_name: rehearsal
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: rehearsal
+    main: ./cmd/rehearsal
+    binary: rehearsal
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X github.com/fadewalk/rehearsal/internal/cli.Version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - README.zh-CN.md
+      - LICENSE
+      - examples/*.yaml
+      - docs/*.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "^ci:"
+
+release:
+  draft: false
+  prerelease: auto

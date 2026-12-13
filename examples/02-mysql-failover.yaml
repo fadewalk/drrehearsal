@@ -1,0 +1,119 @@
+# MySQL primary/replica failover, the drill most SRE teams are asked to prove
+# once a year and never practice.
+#
+# Two things make this a real drill rather than a script:
+#   1. the old primary is fenced before the replica is promoted, so a split
+#      brain is impossible;
+#   2. success is defined by what the business can observe, not by what the
+#      commands printed.
+#
+# Required environment:
+#   OLD_PRIMARY_HOST, NEW_PRIMARY_HOST, OPS_SSH_KEY, MYSQL_OPS_PASSWORD
+#
+#   rehearsal plan examples/02-mysql-failover.yaml
+#   rehearsal run  examples/02-mysql-failover.yaml
+#
+apiVersion: rehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: mysql-primary-failover
+  title: MySQL 主库故障切换
+  description: 隔离旧主库、提升备库、切流、验证读写与复制位点，最后回切。
+  owner: dba
+  tags: [database, failover, p1]
+  compliance:
+    - framework: JR/T 0168-2020
+      level: "5"
+
+spec:
+  targets:
+    old-primary:
+      executor: ssh
+      host: ${OLD_PRIMARY_HOST}
+      user: ops
+      privateKeyFile: ${OPS_SSH_KEY}
+
+    new-primary:
+      executor: ssh
+      host: ${NEW_PRIMARY_HOST}
+      user: ops
+      privateKeyFile: ${OPS_SSH_KEY}
+
+    # A read-only SQL probe used to prove the promotion actually happened.
+    new-primary-sql:
+      executor: sql
+      driver: mysql
+      dsn: ops:${MYSQL_OPS_PASSWORD}@tcp(${NEW_PRIMARY_HOST}:3306)/mysql
+
+  objectives:
+    rto: 5m
+    rpo: 30s
+
+  preflight:
+    - id: replication-caught-up
+      name: 备库复制延迟在阈值内
+      target: new-primary
+      run: |
+        mysql -N -e "SHOW REPLICA STATUS\G" | awk -F': ' '/Seconds_Behind_Source/{print $2}'
+      expect:
+        equals: "0"
+
+    - id: old-primary-reachable
+      name: 旧主库当前可管理
+      target: old-primary
+      run: systemctl is-active mysqld
+
+  steps:
+    - id: fence-old-primary
+      name: 隔离旧主库，杜绝脑裂
+      target: old-primary
+      phase: switch
+      risk: high
+      approval: true
+      timeout: 60s
+      run: systemctl stop mysqld
+      rollback: systemctl start mysqld
+
+    - id: promote-replica
+      name: 提升备库为可写主库
+      target: new-primary
+      phase: switch
+      risk: high
+      approval: true
+      timeout: 120s
+      run: |
+        mysql -e "STOP REPLICA; RESET REPLICA ALL; SET GLOBAL read_only=OFF;"
+      rollback: mysql -e "SET GLOBAL read_only=ON;"
+
+    - id: verify-writable
+      name: 新主库可写
+      target: new-primary-sql
+      phase: verify
+      run: SELECT @@read_only
+      expect:
+        equals: "0"
+
+    - id: verify-replica-position
+      name: 采集复制延迟，作为本次 RPO 的证据
+      target: new-primary
+      phase: verify
+      run: |
+        mysql -N -e "SHOW REPLICA STATUS\G" | awk -F': ' '/Seconds_Behind_Source/{print $2}'
+      expect:
+        regex: "^[0-9]+$"
+      measure:
+        rpo: "^(\\d+)$"
+      continueOnError: true
+
+    - id: verify-business-write
+      name: 业务写入探针
+      target: new-primary-sql
+      phase: verify
+      run: |
+        CREATE DATABASE IF NOT EXISTS rehearsal_probe;
+        CREATE TABLE IF NOT EXISTS rehearsal_probe.t (id INT PRIMARY KEY, ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+        INSERT INTO rehearsal_probe.t (id) VALUES (1) ON DUPLICATE KEY UPDATE ts=CURRENT_TIMESTAMP;
+        SELECT COUNT(*) FROM rehearsal_probe.t;
+      expect:
+        equals: "1"

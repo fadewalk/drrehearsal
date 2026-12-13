@@ -1,0 +1,150 @@
+# Site-level failover: traffic moves from Shanghai to Beijing.
+#
+# This is the shape most financial and government drills actually take, and it
+# is where chaos tooling stops being useful. Nothing here is a fault injection.
+# Every step is a change: DNS weight, GSLB pool membership, database promotion,
+# and a human on the console confirming the old site is really isolated.
+#
+# Required environment:
+#   GSLB_BASE_URL, GSLB_TOKEN, SERVICE_PROBE_URL
+#
+#   rehearsal plan examples/04-site-switch.yaml
+#   rehearsal run  examples/04-site-switch.yaml
+#
+apiVersion: rehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: site-switch-sh-to-bj
+  title: 上海机房切北京机房
+  description: GSLB 权重切换、数据库提升、业务验证、现场确认，全程留证。
+  owner: noc
+  tags: [site-failover, dr, p0]
+  compliance:
+    - framework: JR/T 0168-2020
+      level: "6"
+
+spec:
+  targets:
+    gslb:
+      executor: http
+      baseURL: ${GSLB_BASE_URL}
+      headers:
+        Authorization: Bearer ${GSLB_TOKEN}
+
+    ops:
+      executor: local
+      description: 值班跳板机
+
+    noc-console:
+      executor: manual
+      description: 机房现场操作员
+
+  objectives:
+    rto: 10m
+
+  preflight:
+    - id: gslb-healthy
+      name: GSLB 控制面可用
+      target: gslb
+      method: GET
+      path: /v1/health
+      expect:
+        status: 200
+
+    - id: beijing-warm
+      name: 北京机房预热完成
+      target: gslb
+      method: GET
+      path: /v1/pools/app/beijing
+      expect:
+        status: 200
+        jsonPath:
+          $.state: warm
+
+  steps:
+    - id: confirm-change-window
+      name: 确认变更窗口与指挥链
+      target: noc-console
+      phase: switch
+      risk: high
+      approval: true
+      run: confirm
+
+    - id: shift-10-percent
+      name: 切 10% 流量到北京
+      target: gslb
+      phase: switch
+      risk: high
+      approval: true
+      method: POST
+      path: /v1/pools/app/weight
+      body: '{"shanghai": 90, "beijing": 10}'
+      expect:
+        status: 200
+      rollback: |
+        curl -fsS -X POST -H "Authorization: Bearer ${GSLB_TOKEN}" \
+          -d '{"shanghai": 100, "beijing": 0}' ${GSLB_BASE_URL}/v1/pools/app/weight
+
+    - id: verify-canary
+      name: 灰度期间错误率与延迟正常
+      target: gslb
+      phase: verify
+      method: GET
+      path: /v1/metrics/app?window=5m
+      expect:
+        status: 200
+        jsonPath:
+          $.errorRate: "0.00"
+          $.p99Ms: "180"
+
+    - id: shift-full
+      name: 全量切流到北京
+      target: gslb
+      phase: switch
+      risk: high
+      approval: true
+      method: POST
+      path: /v1/pools/app/weight
+      body: '{"shanghai": 0, "beijing": 100}'
+      expect:
+        status: 200
+      rollback: |
+        curl -fsS -X POST -H "Authorization: Bearer ${GSLB_TOKEN}" \
+          -d '{"shanghai": 100, "beijing": 0}' ${GSLB_BASE_URL}/v1/pools/app/weight
+
+    - id: verify-business
+      name: 核心交易链路可用
+      target: ops
+      phase: verify
+      run: curl -fsS -o /dev/null -w '%{http_code}' ${SERVICE_PROBE_URL}/health/deep
+      expect:
+        equals: "200"
+
+    - id: verify-dns
+      name: 权威 DNS 已生效
+      target: ops
+      phase: verify
+      run: dig +short app.example.com @ns1.example.com | head -1
+      expect:
+        regex: "^10\\.20\\."
+
+    - id: record-rpo
+      name: 记录数据库复制位点差（RPO 证据）
+      target: ops
+      phase: verify
+      run: |
+        mysql -N -h ${BEIJING_DB_HOST} -e "SHOW REPLICA STATUS\G" \
+          | awk -F': ' '/Seconds_Behind_Source/{print $2}'
+      expect:
+        regex: "^[0-9]+$"
+      measure:
+        rpo: "^(\\d+)$"
+      continueOnError: true
+
+    - id: confirm-old-site-isolated
+      name: 现场确认上海机房已隔离
+      target: noc-console
+      phase: verify
+      risk: medium
+      run: confirm

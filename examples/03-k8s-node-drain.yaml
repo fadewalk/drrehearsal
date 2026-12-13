@@ -1,0 +1,91 @@
+# Draining a Kubernetes node before maintenance is a rehearsal too: it has a
+# blast radius, it can fail halfway, and it must be undone.
+#
+# Note the deliberate design choice: there is no native Kubernetes executor in
+# v0.1. kubectl through exec.local is enough, it works against any cluster and
+# any version, and it keeps this binary free of a client-go dependency.
+#
+#   rehearsal run examples/03-k8s-node-drain.yaml --yes
+#
+apiVersion: rehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: k8s-node-drain
+  title: K8s 节点排空与业务连续性验证
+  description: 排空一个节点，确认 Pod 全部重建且服务可用，然后恢复调度。
+  owner: platform
+  tags: [kubernetes, maintenance]
+  annotations:
+    cluster: prod-shanghai
+    change-ticket: CHG-2026-1213
+
+spec:
+  targets:
+    kubectl:
+      executor: local
+      description: 已配置 kubeconfig 的执行机
+      env:
+        KUBECONFIG: ${KUBECONFIG}
+
+  objectives:
+    rto: 3m
+
+  preflight:
+    - id: cluster-reachable
+      name: 集群可访问
+      target: kubectl
+      run: kubectl get nodes -o name | wc -l
+      expect:
+        regex: "^[1-9][0-9]*$"
+
+    - id: node-ready
+      name: 目标节点处于 Ready
+      target: kubectl
+      run: kubectl get node ${TARGET_NODE} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+      expect:
+        equals: "True"
+
+  steps:
+    - id: cordon
+      name: 标记节点不可调度
+      target: kubectl
+      phase: switch
+      risk: medium
+      run: kubectl cordon ${TARGET_NODE}
+      rollback: kubectl uncordon ${TARGET_NODE}
+
+    - id: drain
+      name: 排空节点
+      target: kubectl
+      phase: switch
+      risk: high
+      approval: true
+      timeout: 180s
+      run: kubectl drain ${TARGET_NODE} --ignore-daemonsets --delete-emptydir-data --timeout=150s
+      rollback: kubectl uncordon ${TARGET_NODE}
+
+    - id: no-pods-left
+      name: 节点上已无业务 Pod
+      target: kubectl
+      phase: verify
+      run: kubectl get pods --all-namespaces --field-selector spec.nodeName=${TARGET_NODE} --no-headers | grep -v -c daemonset || true
+      expect:
+        regex: "^0*$"
+
+    - id: workloads-rescheduled
+      name: 业务 Pod 已在其他节点重建
+      target: kubectl
+      phase: verify
+      run: |
+        kubectl get deploy -A -o jsonpath='{range .items[*]}{.status.readyReplicas}{"\n"}{end}' | awk '{s+=$1} END {print s}'
+      expect:
+        regex: "^[1-9][0-9]*$"
+
+    - id: probe-service
+      name: 对外服务仍然可用
+      target: kubectl
+      phase: verify
+      run: curl -fsS -o /dev/null -w '%{http_code}' ${SERVICE_PROBE_URL}
+      expect:
+        equals: "200"

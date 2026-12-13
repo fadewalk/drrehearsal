@@ -1,0 +1,288 @@
+# Drill specification
+
+`apiVersion: rehearsal.dev/v1alpha1`
+
+A drill is one YAML file. It is validated strictly: an unknown field is an
+error, not a warning. A typo in `rollbak` must never silently produce a drill
+that cannot undo itself.
+
+```bash
+rehearsal validate drills/mysql-failover.yaml
+```
+
+---
+
+## Document
+
+```yaml
+apiVersion: rehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: mysql-primary-failover        # required, stable identifier
+  title: MySQL 主库故障切换             # human name, shown in reports
+  description: ...                    # optional
+  owner: dba                          # optional, who is accountable
+  tags: [database, failover, p1]      # optional
+  compliance:                         # optional, metadata only
+    - framework: JR/T 0168-2020
+      level: "5"
+  annotations:                        # optional free-form
+    change-ticket: CHG-2026-1213
+
+spec:
+  targets: {...}
+  objectives: {...}
+  preflight: [...]
+  steps: [...]
+  rollback: {...}
+```
+
+---
+
+## spec.targets
+
+A map of logical name to endpoint. Steps reference targets by name. The
+`executor` field decides how the rest of the fields are read.
+
+### executor: ssh
+
+| Field | Required | Description |
+|---|---|---|
+| `host` | yes | hostname or IP |
+| `user` | yes | login user |
+| `password` | one of | password auth |
+| `privateKeyFile` | one of | path to a private key, `~` allowed |
+| `port` | no | default 22 |
+
+```yaml
+targets:
+  old-primary:
+    executor: ssh
+    host: 10.0.1.11
+    user: ops
+    privateKeyFile: ~/.ssh/id_ed25519
+```
+
+The remote command runs through the login shell. Exit code, stdout and stderr
+are captured verbatim into the evidence record.
+
+> v0.1 limitation: host keys are not verified (`known_hosts` support lands in
+> v0.2). Use it in environments where you control the network path.
+
+### executor: http
+
+| Field | Required | Description |
+|---|---|---|
+| `baseURL` | yes | prefix for relative `path` values |
+| `headers` | no | applied to every request from this target |
+
+```yaml
+targets:
+  gslb:
+    executor: http
+    baseURL: https://gslb.internal/api
+    headers:
+      Authorization: Bearer ${GSLB_TOKEN}
+```
+
+A step may use an absolute `path` to leave the base URL behind.
+
+### executor: sql
+
+| Field | Required | Description |
+|---|---|---|
+| `driver` | yes | `mysql` or `pgx` (PostgreSQL) |
+| `dsn` | yes | driver-specific connection string |
+
+```yaml
+targets:
+  new-primary-sql:
+    executor: sql
+    driver: mysql
+    dsn: ops:${MYSQL_PASSWORD}@tcp(10.0.1.12:3306)/mysql
+```
+
+The result set is rendered as tab-separated text with a header row, which is
+what `expect` matches against. Use `sql` for proof, not for switching: DDL and
+failover commands belong on `ssh` where the vendor's own tooling lives.
+
+### executor: local
+
+| Field | Required | Description |
+|---|---|---|
+| `workDir` | no | working directory |
+| `env` | no | extra environment variables |
+
+```yaml
+targets:
+  kubectl:
+    executor: local
+    env:
+      KUBECONFIG: /etc/kubernetes/admin.conf
+```
+
+This is the escape hatch. `kubectl`, `aws`, `govc`, a vendor binary, a Python
+script — anything with a CLI is reachable with no new connector.
+
+### executor: manual
+
+A human gate. The step prompts on the terminal and blocks until answered.
+
+```yaml
+targets:
+  noc-console:
+    executor: manual
+```
+
+`--yes` auto-approves every manual gate, which is what CI uses. In an
+interactive run the prompt shows the step name and description.
+
+---
+
+## spec.objectives
+
+```yaml
+objectives:
+  rto: 10m    # first switch → first passing verify
+  rpo: 30s    # measured by any step with a measure.rpo regex
+```
+
+Both optional. When absent, the report shows the measured value without a
+verdict. When present, the run is marked failed if the measurement misses.
+
+---
+
+## spec.preflight
+
+A list of steps with identical schema to `spec.steps`, executed before
+anything changes. Any failure aborts the run and **no rollback happens**,
+because nothing was touched.
+
+Use it for the checks that make a drill safe to start: replica caught up,
+cluster healthy, change window open, on-call engineer present.
+
+---
+
+## spec.steps
+
+```yaml
+steps:
+  - id: promote-replica            # required, unique across the document
+    name: 提升备库为可写主库          # required-ish, defaults to id
+    target: new-primary            # required, must exist in targets
+    phase: switch                  # preflight | switch | verify | rollback
+    risk: high                     # low | medium | high (default low)
+    approval: true                 # block for confirmation
+    timeout: 120s                  # default 5m
+    run: mysql -e "..."            # command (ssh/local/sql)
+    method: POST                   # HTTP verb (http)
+    path: /v1/failover             # URL or path (http)
+    body: '{"site":"bj"}'          # request body (http)
+    headers: {...}                 # per-step headers (http)
+    expect: {...}                  # assertion
+    measure: {...}                 # numeric extraction
+    rollback: mysql -e "..."       # undo command
+    continueOnError: false         # best-effort step
+```
+
+### phase
+
+| Phase | Meaning | Failure behaviour |
+|---|---|---|
+| `preflight` | gate | abort the run, no rollback |
+| `switch` | change the world | roll back attempted steps |
+| `verify` | prove the change worked | roll back attempted steps |
+| `rollback` | reserved for engine-generated undo steps | — |
+
+`preflight` steps declared under `spec.preflight` get the phase automatically.
+
+### risk and approval
+
+`risk` is documentation and a warning device; it does not change execution.
+`approval: true` on a non-low-risk step blocks for a terminal confirmation
+unless `--yes` is passed. Use it on every step that removes capacity or
+redirects traffic.
+
+### expect
+
+```yaml
+expect:
+  status: 200                 # HTTP status (http steps)
+  equals: "0"                 # exact match, whitespace trimmed
+  contains: "primary"         # substring
+  notContains: "read_only=ON" # inverse substring
+  regex: "^[0-9]+$"           # regular expression
+  jsonPath:                   # dotted paths into a JSON body
+    $.db.primary: 10.0.1.12
+    $.ok: "true"
+```
+
+All present assertions must pass. With no `expect` block the contract is:
+exit code zero, and for HTTP a 2xx status.
+
+### measure
+
+```yaml
+measure:
+  rpo: "^(\\d+)$"   # exactly one capture group, seconds
+```
+
+Applied to stdout after trimming. The measured value is compared with
+`objectives.rpo` and recorded in the report.
+
+### rollback
+
+A shell command executed by the same target and executor as the step. The
+engine runs rollbacks in reverse order of attempted steps, on a fresh context,
+without approval prompts.
+
+A step without `rollback` is skipped during unwind and reported as such.
+
+### continueOnError
+
+Marks a best-effort step: a failure is recorded but does not abort the drill or
+trigger rollback. Use it for optional evidence collection, never for a switch.
+
+---
+
+## spec.rollback
+
+```yaml
+rollback:
+  strategy: reverse   # default
+```
+
+- `reverse` — unwind attempted steps newest first
+- `none` — leave the environment as it is after a failure, for drills that are
+  themselves the disaster (a real evacuation) or for debugging
+
+---
+
+## Environment variables
+
+Any string field may reference `${VAR}`. Expansion happens at load time, before
+validation. A referenced variable that is not set is a hard error: expanding a
+missing credential to an empty string is how drills take down production.
+
+Secrets therefore never enter the document or the evidence. The evidence
+records the expanded command, so prefer passing secrets through the
+environment of the target rather than inlining them in `run`.
+
+---
+
+## Validation rules
+
+`rehearsal validate` fails on:
+
+- wrong `apiVersion` or `kind`
+- missing `metadata.name`
+- no targets, no steps
+- unknown executor, missing required target fields
+- unknown `target` reference
+- duplicate `step.id`
+- invalid `phase`, `risk` or `rollback.strategy`
+- a step with neither `run` nor `method`
+- an invalid `expect.regex`
+- a `measure.rpo` without exactly one capture group
+- any unknown YAML field

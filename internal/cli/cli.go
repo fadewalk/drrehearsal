@@ -1,0 +1,312 @@
+// Package cli wires the command line surface.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/fadewalk/rehearsal/internal/engine"
+	"github.com/fadewalk/rehearsal/internal/executor"
+	"github.com/fadewalk/rehearsal/internal/report"
+	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/rehearsal/internal/store"
+	"github.com/fadewalk/rehearsal/internal/text"
+)
+
+// Version is injected at build time via -ldflags.
+var Version = "dev"
+
+type globalOptions struct {
+	dbPath      string
+	evidenceDir string
+	yes         bool
+}
+
+// Execute runs the CLI and returns a process exit code.
+func Execute() int {
+	var g globalOptions
+
+	root := &cobra.Command{
+		Use:   "rehearsal",
+		Short: "Disaster recovery drills as code, with evidence you can audit",
+		Long: `Rehearsal runs disaster recovery drills described in YAML.
+
+It switches, verifies, measures RTO and RPO, and writes a hash-chained
+evidence record for every step. Nothing about your environment is assumed:
+SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Version:       Version,
+	}
+
+	root.PersistentFlags().StringVar(&g.dbPath, "db", defaultDB(), "run index database")
+	root.PersistentFlags().StringVar(&g.evidenceDir, "evidence-dir", defaultEvidenceDir(), "evidence output directory")
+	root.PersistentFlags().BoolVarP(&g.yes, "yes", "y", false, "auto-approve every gate (non-interactive)")
+
+	root.AddCommand(
+		newValidateCmd(),
+		newPlanCmd(),
+		newRunCmd(&g),
+		newListCmd(&g),
+		newReportCmd(&g),
+		newVerifyCmd(&g),
+		newExecutorCmd(),
+	)
+	root.SetVersionTemplate("rehearsal {{.Version}}\n")
+
+	if err := root.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	return 0
+}
+
+func openStore(path string) (*store.Store, error) {
+	return store.Open(path)
+}
+
+func newValidateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "validate <drill.yaml>",
+		Short: "Check a drill document without running it",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validation is structural: it must work in CI with no credentials.
+			d, err := spec.LoadStatic(args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Printf("ok  %s  (%d targets, %d preflight, %d steps)\n",
+				d.Metadata.Name, len(d.Spec.Targets), len(d.Spec.Preflight), len(d.Spec.Steps))
+			return nil
+		},
+	}
+}
+
+func newPlanCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "plan <drill.yaml>",
+		Short: "Show what a run would do, touching nothing",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			d, err := spec.Load(args[0])
+			if err != nil {
+				return err
+			}
+			e := engine.New(engine.Options{Out: os.Stdout, DryRun: true})
+			_, err = e.Plan(d)
+			return err
+		},
+	}
+}
+
+func newRunCmd(g *globalOptions) *cobra.Command {
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "run <drill.yaml>",
+		Short: "Execute a drill",
+		Long: `Execute a drill end to end.
+
+Preflight steps gate the run: if one fails nothing is touched and no rollback
+happens. If a body step fails, completed steps are undone in reverse order and
+the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			d, err := spec.Load(args[0])
+			if err != nil {
+				return err
+			}
+
+			st, err := openStore(g.dbPath)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			ctx = executor.WithAutoApprove(ctx, g.yes)
+
+			e := engine.New(engine.Options{
+				Store:        st,
+				EvidenceRoot: g.evidenceDir,
+				Out:          os.Stdout,
+				DryRun:       dryRun,
+				AutoApprove:  g.yes,
+			})
+
+			sum, err := e.Run(ctx, d)
+			if err != nil {
+				return err
+			}
+			if dryRun {
+				return nil
+			}
+
+			r := toReport(sum)
+			if err := report.WriteText(os.Stdout, r); err != nil {
+				return err
+			}
+
+			if !sum.Passed() {
+				return fmt.Errorf("drill did not meet its objectives")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the plan instead of executing")
+	return cmd
+}
+
+func newListCmd(g *globalOptions) *cobra.Command {
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List recent runs",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			st, err := openStore(g.dbPath)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+
+			runs, err := st.ListRuns(limit)
+			if err != nil {
+				return err
+			}
+			if len(runs) == 0 {
+				fmt.Println("no runs yet")
+				return nil
+			}
+			fmt.Printf("%s %s %s %s %s\n",
+				text.Pad("RUN", 24), text.Pad("DRILL", 26), text.Pad("STATUS", 9),
+				text.Pad("RTO", 8), "STARTED")
+			for _, r := range runs {
+				rto := "-"
+				if r.RTOMs > 0 {
+					rto = time.Duration(r.RTOMs * int64(time.Millisecond)).String()
+				}
+				fmt.Printf("%s %s %s %s %s\n",
+					text.Pad(r.ID, 24),
+					text.Pad(text.Truncate(r.DrillName, 26), 26),
+					text.Pad(r.Status, 9),
+					text.Pad(rto, 8),
+					r.StartedAt.Format("2006-01-02 15:04:05"))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&limit, "limit", 20, "number of runs to show")
+	return cmd
+}
+
+func newReportCmd(g *globalOptions) *cobra.Command {
+	var (
+		htmlOut string
+		list    bool
+	)
+	cmd := &cobra.Command{
+		Use:   "report [run-id]",
+		Short: "Render a run as text or a self-contained HTML file",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if list {
+				return fmt.Errorf("--list is not implemented; use `rehearsal list`")
+			}
+			if len(args) == 0 {
+				return errors.New("run id is required (see `rehearsal list`)")
+			}
+			st, err := openStore(g.dbPath)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+
+			run, err := st.GetRun(args[0])
+			if err != nil {
+				return fmt.Errorf("run %s: %w", args[0], err)
+			}
+			steps, err := st.GetSteps(args[0])
+			if err != nil {
+				return err
+			}
+
+			r := reportFromStore(run, steps)
+
+			if htmlOut != "" {
+				f, err := os.Create(htmlOut)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				if err := report.WriteHTML(f, r); err != nil {
+					return err
+				}
+				fmt.Printf("wrote %s\n", htmlOut)
+				return nil
+			}
+			return report.WriteText(os.Stdout, r)
+		},
+	}
+	cmd.Flags().StringVar(&htmlOut, "html", "", "write a self-contained HTML report to this path")
+	cmd.Flags().BoolVar(&list, "list", false, "list runs instead")
+	return cmd
+}
+
+func newVerifyCmd(g *globalOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "verify <run-id>",
+		Short: "Re-hash the evidence chain and detect tampering",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir := filepath.Join(g.evidenceDir, args[0])
+			if _, err := os.Stat(dir); err != nil {
+				return fmt.Errorf("evidence for run %s not found at %s", args[0], dir)
+			}
+			if err := evidenceVerify(dir); err != nil {
+				return err
+			}
+			fmt.Printf("ok  evidence chain intact  %s\n", dir)
+			return nil
+		},
+	}
+}
+
+func newExecutorCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "executors",
+		Short: "List available executors",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			for _, n := range executor.Names() {
+				fmt.Println(n)
+			}
+			return nil
+		},
+	}
+}
+
+func defaultDB() string {
+	return filepath.Join(homeDir(), ".rehearsal", "rehearsal.db")
+}
+
+func defaultEvidenceDir() string {
+	return filepath.Join(homeDir(), ".rehearsal", "evidence")
+}
+
+func homeDir() string {
+	if h, err := os.UserHomeDir(); err == nil {
+		return h
+	}
+	return "."
+}
+
+var _ = strings.TrimSpace

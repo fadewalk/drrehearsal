@@ -1,0 +1,23 @@
+# Binaries
+/bin/
+/dist/
+rehearsal
+*.exe
+
+# Local state
+*.db
+*.db-wal
+*.db-shm
+.rehearsal/
+out/
+
+# Editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Go
+*.test
+*.out
+vendor/

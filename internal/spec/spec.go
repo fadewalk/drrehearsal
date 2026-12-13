@@ -1,0 +1,208 @@
+// Package spec defines the Drill document model.
+//
+// A drill is a declarative, version-controlled description of one disaster
+// recovery exercise: what to switch, how to switch it, how to prove it worked,
+// and how to put everything back.
+package spec
+
+import (
+	"fmt"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// APIVersion is the only document version understood by this build.
+const APIVersion = "rehearsal.dev/v1alpha1"
+
+// KindDrill is the only supported document kind.
+const KindDrill = "Drill"
+
+// Phase values. A phase is what a step means, not how it runs.
+const (
+	// PhasePreflight is a gate. If it fails the drill never starts.
+	PhasePreflight = "preflight"
+	// PhaseSwitch changes the state of the world.
+	PhaseSwitch = "switch"
+	// PhaseVerify proves the change achieved its objective.
+	PhaseVerify = "verify"
+	// PhaseRollback restores the previous state.
+	PhaseRollback = "rollback"
+)
+
+// Risk levels drive approval and blast-radius warnings.
+const (
+	RiskLow    = "low"
+	RiskMedium = "medium"
+	RiskHigh   = "high"
+)
+
+// Drill is the root document.
+type Drill struct {
+	APIVersion string   `yaml:"apiVersion" json:"apiVersion"`
+	Kind       string   `yaml:"kind" json:"kind"`
+	Metadata   Metadata `yaml:"metadata" json:"metadata"`
+	Spec       Spec     `yaml:"spec" json:"spec"`
+}
+
+// Metadata identifies a drill and records who owns it.
+type Metadata struct {
+	Name        string            `yaml:"name" json:"name"`
+	Title       string            `yaml:"title" json:"title"`
+	Description string            `yaml:"description" json:"description"`
+	Owner       string            `yaml:"owner" json:"owner"`
+	Tags        []string          `yaml:"tags" json:"tags"`
+	Compliance  []Compliance      `yaml:"compliance" json:"compliance"`
+	Annotations map[string]string `yaml:"annotations" json:"annotations"`
+}
+
+// Compliance maps a drill to an external control framework. This is metadata
+// only: the engine never interprets it, auditors do.
+type Compliance struct {
+	Framework string `yaml:"framework" json:"framework"`
+	Level     string `yaml:"level" json:"level"`
+}
+
+// Spec is the executable body of a drill.
+type Spec struct {
+	Targets    map[string]Target `yaml:"targets" json:"targets"`
+	Objectives Objectives        `yaml:"objectives" json:"objectives"`
+	Preflight  []Step            `yaml:"preflight" json:"preflight"`
+	Steps      []Step            `yaml:"steps" json:"steps"`
+	Rollback   Rollback          `yaml:"rollback" json:"rollback"`
+}
+
+// Target is an addressable endpoint. The Executor field decides how every
+// other field is interpreted, which keeps the schema flat instead of growing
+// one struct per connector.
+type Target struct {
+	Description string `yaml:"description" json:"description"`
+	Executor    string `yaml:"executor" json:"executor"`
+
+	// exec.ssh
+	Host           string `yaml:"host" json:"host"`
+	Port           int    `yaml:"port" json:"port"`
+	User           string `yaml:"user" json:"user"`
+	Password       string `yaml:"password" json:"password"`
+	PrivateKeyFile string `yaml:"privateKeyFile" json:"privateKeyFile"`
+
+	// exec.http
+	BaseURL string            `yaml:"baseURL" json:"baseURL"`
+	Headers map[string]string `yaml:"headers" json:"headers"`
+
+	// exec.sql
+	Driver string `yaml:"driver" json:"driver"`
+	DSN    string `yaml:"dsn" json:"dsn"`
+
+	// exec.local
+	WorkDir string            `yaml:"workDir" json:"workDir"`
+	Env     map[string]string `yaml:"env" json:"env"`
+}
+
+// Objectives are the numbers a drill is graded against.
+type Objectives struct {
+	RTO Duration `yaml:"rto" json:"rto"`
+	RPO Duration `yaml:"rpo" json:"rpo"`
+}
+
+// Step is one unit of work. The same struct carries a shell command, an HTTP
+// call, a SQL statement or a human confirmation; the target's executor decides
+// which fields matter.
+type Step struct {
+	ID          string `yaml:"id" json:"id"`
+	Name        string `yaml:"name" json:"name"`
+	Description string `yaml:"description" json:"description"`
+	Target      string `yaml:"target" json:"target"`
+	Phase       string `yaml:"phase" json:"phase"`
+	Risk        string `yaml:"risk" json:"risk"`
+	Approval    bool   `yaml:"approval" json:"approval"`
+	Timeout     Duration `yaml:"timeout" json:"timeout"`
+
+	// Command style (exec.local, exec.ssh, exec.sql).
+	Run string `yaml:"run" json:"run"`
+
+	// HTTP style (exec.http).
+	Method  string            `yaml:"method" json:"method"`
+	Path    string            `yaml:"path" json:"path"`
+	Body    string            `yaml:"body" json:"body"`
+	Headers map[string]string `yaml:"headers" json:"headers"`
+
+	// What success looks like.
+	Expect *Expect `yaml:"expect" json:"expect"`
+
+	// What to measure while it runs.
+	Measure *Measure `yaml:"measure" json:"measure"`
+
+	// How to undo this step if the drill fails later.
+	Rollback string `yaml:"rollback" json:"rollback"`
+
+	// ContinueOnError lets a best-effort step fail without aborting the drill.
+	ContinueOnError bool `yaml:"continueOnError" json:"continueOnError"`
+}
+
+// Expect is the assertion attached to a step.
+type Expect struct {
+	// HTTP status code.
+	Status int `yaml:"status" json:"status"`
+	// Exact, trimmed stdout match.
+	Equals string `yaml:"equals" json:"equals"`
+	// Substring match.
+	Contains string `yaml:"contains" json:"contains"`
+	// Inverse substring match.
+	NotContains string `yaml:"notContains" json:"notContains"`
+	// Regular expression match against stdout.
+	Regex string `yaml:"regex" json:"regex"`
+	// JSON field expectations, addressed with dotted paths like $.db.primary.
+	JSONPath map[string]string `yaml:"jsonPath" json:"jsonPath"`
+}
+
+// Measure extracts a numeric observation from a step's output.
+type Measure struct {
+	// RPO is a regular expression with exactly one capture group holding the
+	// measured recovery point in seconds.
+	RPO string `yaml:"rpo" json:"rpo"`
+}
+
+// Rollback controls what happens after a failure.
+type Rollback struct {
+	// Strategy is "reverse" (default) to run step rollbacks in reverse order,
+	// or "none" to leave the environment as it is.
+	Strategy string `yaml:"strategy" json:"strategy"`
+}
+
+// Duration accepts Go duration strings in YAML, e.g. "90s", "5m".
+type Duration time.Duration
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
+	var raw string
+	if err := value.Decode(&raw); err != nil {
+		return fmt.Errorf("duration must be a string such as \"30s\": %w", err)
+	}
+	if raw == "" {
+		*d = 0
+		return nil
+	}
+	parsed, err := time.ParseDuration(raw)
+	if err != nil {
+		return fmt.Errorf("invalid duration %q: %w", raw, err)
+	}
+	*d = Duration(parsed)
+	return nil
+}
+
+// MarshalYAML implements yaml.Marshaler.
+func (d Duration) MarshalYAML() (any, error) {
+	return time.Duration(d).String(), nil
+}
+
+// Std returns the standard library duration.
+func (d Duration) Std() time.Duration { return time.Duration(d) }
+
+// Steps returns preflight steps followed by body steps, in execution order.
+func (s Spec) OrderedSteps() []Step {
+	out := make([]Step, 0, len(s.Preflight)+len(s.Steps))
+	out = append(out, s.Preflight...)
+	out = append(out, s.Steps...)
+	return out
+}

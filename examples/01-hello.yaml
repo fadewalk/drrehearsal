@@ -1,0 +1,50 @@
+# The smallest possible drill: no infrastructure, no credentials.
+# It proves that rehearsal itself works, and it is the fastest way to see
+# what a success and a failure look like.
+#
+#   rehearsal run examples/01-hello.yaml
+#
+apiVersion: rehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: hello-rehearsal
+  title: 三分钟跑通第一个演练
+  description: 不依赖任何外部环境，验证执行、断言、RTO 计量与证据链。
+  owner: sre
+  tags: [getting-started]
+
+spec:
+  targets:
+    local:
+      executor: local
+      description: 执行 rehearsal 的这台机器
+
+  objectives:
+    rto: 10s
+
+  preflight:
+    - id: shell-alive
+      name: 本机 shell 可用
+      target: local
+      run: echo ok
+      expect:
+        equals: ok
+
+  steps:
+    - id: simulate-switch
+      name: 模拟一次切换动作
+      target: local
+      phase: switch
+      run: sleep 1 && echo switched
+      rollback: echo switched-back
+
+    - id: verify-serving
+      name: 验证服务已在新端接管
+      target: local
+      phase: verify
+      run: echo '{"status":"serving","db":"new-primary"}'
+      expect:
+        jsonPath:
+          $.status: serving
+          $.db: new-primary
