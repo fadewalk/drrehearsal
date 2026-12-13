@@ -25,7 +25,7 @@ features:
     details: RTO 取第一个 switch 开始到第一个 verify 通过的墙钟时间，包含中间那通电话。RPO 从复制系统读数，测不到就写 not measured，不猜。
   - icon: 🔐
     title: 证据链可自证
-    details: 每步一条 JSON，记录原样命令、stdout、stderr、退出码与耗时，并用 SHA-256 逐条链接。rehearsal verify 能指出第一条被改过的记录。
+    details: 每步一条 JSON，记录原样命令、stdout、stderr、退出码与耗时，并用 SHA-256 逐条链接。drrehearsal verify 能指出第一条被改过的记录。
   - icon: 🔌
     title: 五个原语接所有系统
     details: ssh、http、sql、local、manual。Oracle Data Guard 是 ssh + sql，F5 切换是 http，Ceph 降级是 ssh，K8s 排水是 local + kubectl。
