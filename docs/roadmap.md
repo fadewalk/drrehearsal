@@ -1,0 +1,91 @@
+# 路线图与对比
+
+## 它适合谁
+
+- 有**真实的双活 / 主备 / 多站点架构**，且每年必须证明"能切"的团队
+- 被审计问过"演练记录在哪"的 SRE、DBA、运维负责人
+- 想把切换手册从 Word 搬进 Git，但不想买商业灾备平台的团队
+- 已经在用 Terraform / Ansible 管基础设施，习惯"变更走 PR"的组织
+
+## 它不适合谁
+
+- 只有单机房、没有容灾目标的系统（先解决高可用，再谈容灾）
+- 想要"一键自动容灾切换"的产品（这是演练工具，切换动作仍然由你定义和批准）
+- 需要厂商 7×24 支持合同才能采购的组织
+- 希望工具替它决定"什么时候该切"的团队（判断权应该在人手里）
+
+## 与相邻方案对比
+
+| | drrehearsal | Chaos Mesh / ChaosBlade / LitmusChaos | 商业灾备（DRCC / IStorM DR / Dell DRA） |
+|---|---|---|---|
+| 主要问题 | 能不能切、切完怎么证明 | 某个组件坏了会怎样 | 能不能切，带厂商支持 |
+| 核心动作 | 真实的切换变更 | 故障注入 | 复制 + 切换，绑定自家复制栈 |
+| 覆盖环境 | VM、数据库、存储、网络、K8s、人工 | 以 Kubernetes 为主 | 厂商的复制链路 |
+| 证据 | 哈希链、自包含、可离线校验 | 实验结果 | 审计报告，格式由厂商定 |
+| 接入方式 | 五个原语 + 逃生舱 | CRD / 探针 | 厂商连接器 |
+| 部署 | 单二进制 | Operator + CRD | 一套平台 |
+| 成本 | 免费 | 免费 | 六位数起 |
+| 锁定 | 无 | 中（K8s 生态） | 高 |
+
+三者是组合关系，不是替代关系：
+
+- 用混沌工具找薄弱点；
+- 用 drrehearsal 练恢复、量 RTO/RPO、留证据；
+- 商业灾备的复制栈如果已经在跑，drrehearsal 照样可以通过 `ssh` / `http` 去驱动它的切换接口。
+
+## 路线图
+
+版本以 [GitHub Releases](https://github.com/fadewalk/drrehearsal/releases) 为准。
+
+### v0.1 — 可用（当前）
+
+- 剧本模型 `drrehearsal.dev/v1alpha1`，严格解析、变量展开
+- 四个阶段：preflight / switch / verify / rollback
+- 五个传输原语：ssh / http / sql / local / manual
+- 顺序执行、每步超时、审批闸门、逆序回滚、Ctrl-C 恢复
+- 实测 RTO、从复制状态提取 RPO
+- 哈希链证据 + `verify` 校验
+- 终端摘要 + 单文件 HTML 报告
+- SQLite 索引（纯 Go，无 cgo）
+- 六个平台二进制：Linux / macOS / Windows × amd64 / arm64
+
+### v0.2 — 补齐接入的短板
+
+- `known_hosts` 校验（当前缺口，优先级最高）
+- WinRM 传输原语，覆盖 Windows 主机
+- 单步重试策略（仅对幂等步骤开放）
+- 独立 verify 步骤的 `--parallel`
+- `plan --json`，方便流水线做策略检查
+
+### v0.3 — 团队协作
+
+- PostgreSQL 存储后端（`internal/store` 的接口边界已经留好）
+- `drrehearsal diff <run-a> <run-b>`：对比两次演练的步骤耗时与结果
+- Prometheus 指标断言（`expect.prometheus`）
+- 通知 Webhook：演练结束推送到 IM / 工单
+
+### v0.4 — 可信与可视
+
+- 签名：`drrehearsal sign`，cosign 兼容，解决"谁跑的"
+- 多人审批记录（审批人写入证据链）
+- 只读 Web 控制台：浏览历史、看报告、比较两次演练
+- 证据导出为合规包（PDF + JSON + 校验脚本）
+
+### v1.0 — 稳定
+
+- 文档 API 冻结，承诺向后兼容
+- 插件 SDK：允许 out-of-tree 传输原语
+- 迁移工具（v1alpha1 → v1）
+
+## 版本策略
+
+- `v0.x` 期间，文档格式 `drrehearsal.dev/v1alpha1` 在 alpha 线内保持向后兼容。
+- CLI 参数可能增加，但已有参数不改变语义。
+- 破坏性变更会出现在 release notes 的 **Breaking** 段落，并给出迁移说明。
+- 数据库 schema 变更在启动时自动迁移，旧库可直接打开。
+
+## 参与
+
+- 有真实场景想验证：开一个 [Discussion](https://github.com/fadewalk/drrehearsal/discussions)，描述你的系统和切换流程。
+- 发现 bug：开 Issue，附 `drrehearsal version`、剧本片段（脱敏）和证据记录。
+- 想贡献代码：先看 [设计取舍](/design)，确认改动符合"小核心、宽逃生舱"的方向。

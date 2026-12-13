@@ -1,46 +1,53 @@
-# rehearsal
+# drrehearsal
 
-**把容灾演练写成代码，产出可以交给审计的证据。**
+**容灾演练即代码，产出可审计的证据。**
 
-一个演练就是一个 YAML 文件。终端里一条命令跑完，得到实测 RTO、实测 RPO、失败时的逆序回切，以及每一步命令的哈希链记录。
+一场演练就是一个 YAML 文件。在终端或 CI 里跑一次，得到实测的 RTO、实测的 RPO、失败时的逆序回滚，以及一份逐条哈希链接的、记录每条真实执行命令的证据链。
 
-[English](README.md) · [设计说明](docs/design.md) · [剧本规范](docs/drill-spec.md)
+[![ci](https://github.com/fadewalk/drrehearsal/actions/workflows/ci.yml/badge.svg)](https://github.com/fadewalk/drrehearsal/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/fadewalk/drrehearsal)](https://github.com/fadewalk/drrehearsal/releases)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![go](https://img.shields.io/badge/go-1.24%2B-00ADD8.svg)](go.mod)
+
+[English](README.md) · [项目文档](https://fadewalk.github.io/drrehearsal/) · [设计取舍](docs/design.md) · [剧本规范](docs/drill-spec.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/architecture-zh-dark.svg">
+  <img alt="drrehearsal 架构：剧本层、引擎层、五个传输原语、目标系统" src="docs/public/architecture-zh-light.svg">
+</picture>
 
 ```bash
-go install github.com/fadewalk/rehearsal/cmd/rehearsal@latest
-rehearsal run examples/01-hello.yaml
+go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest
+drrehearsal run examples/01-hello.yaml
 ```
 
-```
-run 20261213-190815-b48d  hello-rehearsal (三分钟跑通第一个演练)
-  [preflight] 本机 shell 可用                    ✓  3ms
-  [switch] 模拟一次切换动作                      ✓  1s
-  [verify] 验证服务已在新端接管                  ✓  4ms
-────────────────────────────────────────────────────────────────
+```text
+run       20261213-190815-b48d
+drill     hello-drill (三分钟跑通第一个演练)
 status    PASSED
 RTO       1.0s  (target 10.0s)  [met]
 steps     3/3 passed
-evidence  ~/.rehearsal/evidence/20261213-190815-b48d
+evidence  ~/.drrehearsal/evidence/20261213-190815-b48d
 ```
 
 ## 为什么做这个
 
-混沌工程回答的是"这个组件挂了会发生什么"。容灾演练回答的是另一个问题：**能不能把生产切到另一个机房，在承诺的时间内，不丢数据，并且拿得出证据。**
+混沌工程回答的是**某个组件坏掉时，系统会怎样**。容灾演练回答的是另一个问题：**我们能不能在承诺时间内把生产切到另一端，不丢数据，并且向审计证明做过？**
 
-开源生态在第一个问题上很成熟——Chaos Mesh、ChaosBlade、LitmusChaos 都做得很好。第二个问题几乎是空白：能力要么在商业灾备产品里（美创 DRCC、IStorM DR、Dell DRA，六位数起步），要么在各个公司自己写的、永远不对外的那套平台里，要么就是一份《切换手册 v3 最终版.docx》。
+开源生态把第一个问题做得很好——Chaos Mesh、ChaosBlade、LitmusChaos 都很成熟；对第二个问题几乎空白。那一层长期存在于商业灾备产品、从不外流的内部平台，以及标题为"切换手册 v3 最终版"的 Word 文档里。
 
-rehearsal 补的是中间这一层：
+drrehearsal 补的就是这一层：
 
-- **演练即代码。** YAML 进 Git，和 runbook、Terraform 一起评审。
-- **不是故障注入器。** 每一步都是真实变更：隔离、提升、切流、排空、验证。
-- **五个传输原语，不是五百个连接器。** `ssh`、`http`、`sql`、`local`、`manual` 基本能摸到机房里所有东西。
-- **实测，不是声明。** RTO 是第一次切换动作到第一次验证通过的实际墙钟时间；RPO 来自复制系统，不来自乐观。
-- **证据，不是日志。** 每一步一条 JSON 记录：原始命令、完整输出、退出码、耗时，SHA-256 逐条链接。`rehearsal verify` 能查出被改过的记录。
+- **演练即代码。** 版本化的 YAML 文档，像任何一次变更一样评审。
+- **不是故障注入器。** 每一步都是真实变更：隔离、提升、切流量、排水、验证。
+- **五个传输原语，不是五百个连接器。** `ssh`、`http`、`sql`、`local`、`manual` 足以触达数据中心里几乎一切。
+- **量出来的，不是写出来的。** RTO 是第一个 switch 开始到第一个 verify 通过的墙钟时间；RPO 从复制系统读数，不靠乐观。
+- **证据，不是日志。** 每步一条 JSON，记录原样命令、输出、退出码与耗时，用 SHA-256 逐条链接。`drrehearsal verify` 能发现被改过的记录。
 
-## 一个真实演练
+## 一个真实的演练
 
 ```yaml
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 metadata:
   name: mysql-primary-failover
@@ -105,82 +112,106 @@ spec:
 ```
 
 ```bash
-rehearsal plan drills/mysql-failover.yaml   # 只出计划，不碰环境
-rehearsal run  drills/mysql-failover.yaml   # 逐道闸门执行
-rehearsal report <run-id> --html out.html   # 单文件报告，可直接附工单
-rehearsal verify <run-id>                   # 重算证据链，查篡改
+drrehearsal plan   drills/mysql-failover.yaml   # 将要发生什么，不碰任何东西
+drrehearsal run    drills/mysql-failover.yaml   # 真的执行，一道道闸门过
+drrehearsal report <run-id> --html out.html     # 能直接附进工单的单文件报告
+drrehearsal verify <run-id>                     # 重算证据链
 ```
 
-更多示例：[最小演练](examples/01-hello.yaml)、[MySQL 主从切换](examples/02-mysql-failover.yaml)、[K8s 节点排空](examples/03-k8s-node-drain.yaml)、[双机房切换](examples/04-site-switch.yaml)。
+更多示例：[hello](examples/01-hello.yaml)、[MySQL 切换](examples/02-mysql-failover.yaml)、[Kubernetes 排水](examples/03-k8s-node-drain.yaml)、[站点切换](examples/04-site-switch.yaml)。
 
 ## 接入模型
 
-| 原语 | 覆盖 |
+| 传输 | 触达什么 |
 |---|---|
-| `ssh` | Linux/Unix 主机，以及主机上的一切：数据库 CLI、中间件控制台、存储厂商 CLI、自定义脚本 |
-| `http` | 云平台 API、GSLB/DNS、K8s Ingress、服务网格、业务健康检查、Webhook |
-| `sql` | 数据层验证：新主库是否可写、复制位点是否追平、两边行数是否一致 |
+| `ssh` | Linux/Unix 主机，以及主机上的一切数据库 CLI、中间件控制台、存储厂商 CLI 和脚本 |
+| `http` | 云 API、GSLB/DNS、Kubernetes Ingress、服务网格、业务健康检查、Webhook |
+| `sql` | 数据层证明：可写性、复制位点、行数一致性 |
 | `local` | 逃生舱：`kubectl`、`aws`、`govc`、任何二进制、任何脚本 |
-| `manual` | 人工闸门：机房现场操作、NOC 确认、变更审批 |
+| `manual` | 人工闸门：控制台操作、NOC 签字、变更审批 |
 
-没有 Oracle 连接器，没有 F5 连接器，没有 VMware 连接器——这正是设计。Oracle Data Guard 切换是 `ssh` + `sql`；F5 切换是 `http`；Ceph 降级是 `ssh`。一个产品一个连接器，是这类项目死掉的典型方式。
+没有 Oracle 连接器、没有 F5 连接器、没有 VMware 连接器，这正是重点。Oracle Data Guard 切换是 `ssh` + `sql`，F5 切换是 `http`，Ceph 降级是 `ssh`。为每个产品加连接器，就是这类项目死掉的方式。
 
-Windows（WinRM）是目前明确的缺口，在路线图上。
+Windows（WinRM）是诚实的缺口，在路线图上。
 
-## 和其他工具的关系
+十五种真实系统怎么映射到五个原语，见[接入矩阵](https://fadewalk.github.io/drrehearsal/transports)。
 
-| | rehearsal | Chaos Mesh / ChaosBlade / Litmus | 商业灾备（DRCC、IStorM、Dell DRA） |
+## 和相邻工具的关系
+
+| | drrehearsal | Chaos Mesh / ChaosBlade / Litmus | 商业灾备（DRCC、IStorM、Dell DRA） |
 |---|---|---|---|
-| 回答的问题 | 能不能切、切完能不能证明 | 某个组件挂了会发生什么 | 能不能切，带厂商支持 |
-| 核心动作 | 真实切换变更 | 故障注入 | 复制 + 切换 |
-| 环境覆盖 | VM、数据库、存储、网络、K8s、现场 | 以 Kubernetes 为主 | 厂商自己的复制栈 |
-| 证据 | 哈希链、自包含 | 实验结论 | 审计报告，绑定厂商 |
+| 主要问题 | 能不能切、切完怎么证明 | 某个组件坏了会怎样 | 能不能切，带厂商支持 |
+| 核心动作 | 真实的切换变更 | 故障注入 | 复制 + 切换 |
+| 覆盖环境 | VM、DB、存储、网络、K8s、人工 | 以 Kubernetes 为主 | 厂商的复制栈 |
+| 证据 | 哈希链、自包含 | 实验结论 | 审计报告，厂商锁定 |
 | 成本 | 免费 | 免费 | 六位数起 |
 
-它们是组合关系：用混沌工具找薄弱点，用 rehearsal 练恢复、留证据。
+它们不冲突：用混沌工具找薄弱点，用 drrehearsal 练恢复并把证据归档。
+
+## 安装
+
+| 平台 | amd64 | arm64 |
+|---|---|---|
+| Linux | `drrehearsal_*_linux_amd64.tar.gz` | `drrehearsal_*_linux_arm64.tar.gz` |
+| macOS | `drrehearsal_*_darwin_amd64.tar.gz` | `drrehearsal_*_darwin_arm64.tar.gz` |
+| Windows | `drrehearsal_*_windows_amd64.zip` | `drrehearsal_*_windows_arm64.zip` |
+
+每个 release 附带 `checksums.txt`。也可以 `go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest`，或从源码 `make build`。无 cgo、无外部服务、不用先建数据库。
 
 ## 命令
 
-```
-rehearsal validate <drill.yaml>          校验剧本
-rehearsal plan <drill.yaml>              只输出计划
-rehearsal run <drill.yaml> [--yes]       执行
-rehearsal list [--limit N]               最近的执行记录
-rehearsal report <run-id> [--html path]  终端报告或单文件 HTML
-rehearsal verify <run-id>                重算证据链
-rehearsal executors                      列出传输原语
-rehearsal version                        版本号
+```text
+drrehearsal validate <drill.yaml>          校验文档
+drrehearsal plan <drill.yaml>              展示计划，不碰目标
+drrehearsal run <drill.yaml> [--yes]       执行
+drrehearsal list [--limit N]               最近的运行
+drrehearsal report <run-id> [--html path]  终端摘要或单文件 HTML
+drrehearsal verify <run-id>                重算证据链
+drrehearsal executors                      列出传输原语
+drrehearsal version                        版本
 ```
 
-状态默认落在 `~/.rehearsal/`：`rehearsal.db`（纯 Go SQLite）存执行索引，`evidence/<run-id>/` 存证据。可用 `--db` 和 `--evidence-dir` 覆盖。
+状态默认在 `~/.drrehearsal/`：`drrehearsal.db`（SQLite，纯 Go）存运行索引，`evidence/<run-id>/` 存记录。可用 `--db` 和 `--evidence-dir` 覆盖。
 
 ## 安全模型
 
-- preflight 闸门不过，什么都不碰
-- 每步超时，默认 5 分钟
-- 高风险步骤默认要求确认，提示里带步骤名
-- 失败只回切"真正尝试过"的步骤
-- 回切不问审批、用独立 context，Ctrl-C 中断后仍能恢复
-- `plan` 和 `--dry-run` 绝不触碰目标
+- preflight 闸门在任何变更发生前中止
+- 每步超时（默认 5 分钟）
+- 高风险步骤有审批闸门，提示里显示步骤名
+- 只回滚实际尝试过的步骤，逆序执行
+- 回滚不问审批、用独立 context，取消中的演练也能恢复
+- HTTP 步骤回滚绝不重放原请求
+- `plan` 和 `--dry-run` 从不接触目标
 
-它不猜。没写 `rollback` 的步骤在回切时跳过并如实报告；测不到 RPO 就写 `not measured`。
+它不猜。没有 `rollback` 的步骤在回滚时会被跳过并报告；测不到 RPO，报告就写 `not measured`。
+
+## 文档
+
+完整文档，中英双语：**<https://fadewalk.github.io/drrehearsal/>**
+
+- [快速开始](https://fadewalk.github.io/drrehearsal/getting-started)
+- [架构](https://fadewalk.github.io/drrehearsal/architecture)
+- [接入矩阵](https://fadewalk.github.io/drrehearsal/transports)
+- [证据链](https://fadewalk.github.io/drrehearsal/evidence)
+- [剧本规范](docs/drill-spec.md)
+- [设计取舍](docs/design.md)
+- [路线图与对比](https://fadewalk.github.io/drrehearsal/roadmap)
 
 ## 状态
 
-v0.1，可用。文档格式 `rehearsal.dev/v1alpha1`，alpha 线内保证向后兼容。
+v0.1，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
 
-路线图：`known_hosts` 校验、WinRM、验证步骤并行、PostgreSQL 存储、多次演练对比、Prometheus 指标断言、签名、多人审批记录、只读 Web 控制台。
+路线图：`known_hosts` 校验、WinRM、并行 verify、PostgreSQL 存储、演练对比、Prometheus 断言、签名、多人审批、只读 Web 控制台。
 
 ## 构建
 
 ```bash
-make build     # bin/rehearsal
+make build     # bin/drrehearsal
 make test      # 单元测试
 make lint      # go vet
+make docs      # 构建文档站点（需要 Node 20+）
 ```
-
-需要 Go 1.24+。无 cgo，无外部服务，不需要装数据库。
 
 ## 许可证
 
-Apache-2.0.
+Apache-2.0。

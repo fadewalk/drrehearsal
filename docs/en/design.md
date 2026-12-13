@@ -1,7 +1,7 @@
 # Design: connecting to everything without building 200 connectors
 
 > This is the document I wished existed when I started. It explains why
-> rehearsal looks the way it does, what it borrows, and what it deliberately
+> drrehearsal looks the way it does, what it borrows, and what it deliberately
 > refuses to do.
 
 ## The problem nobody open-sourced
@@ -240,8 +240,8 @@ when multiple people need to browse history together, and not before.
 
 - v0.2 — `known_hosts` verification, WinRM transport, per-step retries,
   `--parallel` for independent verify steps
-- v0.3 — Postgres store, run comparison (`rehearsal diff <a> <b>`), Prometheus
+- v0.3 — Postgres store, run comparison (`drrehearsal diff <a> <b>`), Prometheus
   metric assertions, notification webhooks
-- v0.4 — signing (`rehearsal sign`, cosign-compatible), multi-user approval
+- v0.4 — signing (`drrehearsal sign`, cosign-compatible), multi-user approval
   records, read-only web console for history
 - v1.0 — stable document API, plugin SDK for out-of-tree transports

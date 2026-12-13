@@ -8,7 +8,13 @@
 *.db-wal
 *.db-shm
 .rehearsal/
+.drrehearsal/
 out/
+
+# Docs site build output
+docs/node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
 
 # Editors
 .DS_Store

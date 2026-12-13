@@ -1,0 +1,140 @@
+# 快速开始
+
+目标：五分钟内跑完第一个演练，然后看懂它在背后做了什么。
+
+## 安装
+
+**用 Go 安装**（需要 Go 1.24+）：
+
+```bash
+go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest
+drrehearsal version
+```
+
+**下载发布二进制**：到 [Releases](https://github.com/fadewalk/drrehearsal/releases) 取对应平台包，解压后把 `drrehearsal` 放进 `PATH`。
+
+```bash
+tar -xzf drrehearsal_*_linux_amd64.tar.gz
+sudo install -m 0755 drrehearsal /usr/local/bin/
+```
+
+**从源码构建**：
+
+```bash
+git clone https://github.com/fadewalk/drrehearsal
+cd drrehearsal
+make build          # 产物在 bin/drrehearsal
+make test
+```
+
+三种方式得到的是同一个静态二进制：不依赖 cgo，不需要外部数据库，不需要常驻进程。
+
+## 第一个演练：hello
+
+`examples/01-hello.yaml` 只用 `local` 执行器，不碰任何远端：
+
+```bash
+drrehearsal validate examples/01-hello.yaml
+drrehearsal plan     examples/01-hello.yaml    # 只看计划，什么都不执行
+drrehearsal run      examples/01-hello.yaml
+```
+
+`plan` 的输出就是将要发生的事：每一步的目标、阶段、风险标记和原样命令。它和 `run --dry-run` 等价，永远不会连接目标。
+
+`run` 会依次经过 preflight、switch、verify，最后打印：
+
+```text
+status    PASSED
+RTO       1.0s  (target 10.0s)  [met]
+steps     3/3 passed
+evidence  ~/.drrehearsal/evidence/20261213-190815-b48d
+```
+
+## 第二个演练：Kubernetes 节点排水
+
+`examples/03-k8s-node-drain.yaml` 用 `local` 执行器调用 `kubectl`，演示"编排系统自身的变更"怎么表达：
+
+```bash
+export KUBECONFIG=~/.kube/config
+export NODE=node-3
+drrehearsal plan examples/03-k8s-node-drain.yaml
+drrehearsal run  examples/03-k8s-node-drain.yaml --yes
+```
+
+这里的 `--yes` 跳过人工审批闸门，适合 CI 或实验环境。生产演练不建议加。
+
+## 接入你自己的系统
+
+1. **把动作拆成阶段**：哪些是"开始前的检查"（preflight），哪些是"真的改状态"（switch），哪些是"证明改成功了"（verify）。
+2. **给每个动作找最小原语**：能一条 SSH 命令完成就不要包脚本；能一次 HTTP 调用完成就不要写程序。
+3. **写 `expect`**：没有断言的步骤只是执行了命令，不构成证明。至少要有一个 `equals`、`contains` 或 `status`。
+4. **给每个 switch 写 `rollback`**：不要求完美，但要知道怎么退。没有 rollback 的步骤在失败时会被跳过并明确报告。
+5. **先 `plan` 三遍**：计划输出应该让你敢在评审会上念出来。
+
+一个最小的 SSH 步骤：
+
+```yaml
+targets:
+  old-primary:
+    executor: ssh
+    host: ${OLD_PRIMARY_HOST}
+    user: ops
+    privateKeyFile: ~/.ssh/id_ed25519
+
+steps:
+  - id: fence-old-primary
+    name: 隔离旧主库
+    target: old-primary
+    phase: switch
+    risk: high
+    approval: true
+    timeout: 30s
+    run: systemctl stop mysqld
+    rollback: systemctl start mysqld
+    # 没有 expect 时以退出码判定：systemctl 的退出码就是结果本身
+```
+
+## 在 CI 里跑
+
+`run` 的退出码就是结论：全部通过返回 0，任何一步失败、回滚失败或校验失败返回非 0。所以它可以直接放进流水线：
+
+```yaml
+- name: DR drill
+  run: |
+    drrehearsal run drills/mysql-failover.yaml --yes \
+      --evidence-dir "$PWD/evidence" \
+      --db "$PWD/runs.db"
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: drill-evidence
+    path: evidence/
+```
+
+建议把 `--evidence-dir` 指到工作目录，让流水线把证据当构建产物收走，而不是留在 runner 的 home 下。
+
+## 状态放在哪
+
+默认都在 `~/.drrehearsal/`：
+
+```text
+~/.drrehearsal/
+├── drrehearsal.db              # SQLite 索引：runs / steps
+└── evidence/
+    └── <run-id>/               # 每次演练一个目录
+        ├── 000-preflight.json  # 每步一条记录，序号即执行顺序
+        ├── 001-switch.json
+        └── 002-verify.json
+```
+
+`--db` 和 `--evidence-dir` 可以分别覆盖。换机器、换 CI runner 都不需要迁移——索引可以重建，证据目录才是事实。
+
+## 常见问题
+
+**SSH 连不上 / 主机指纹**：v0.1 不校验 `known_hosts`，这是已知缺口，v0.2 补。当前请确保目标主机在可信网络内，或用 `local` + 跳板机脚本。
+
+**Windows 目标**：暂不支持 WinRM，用 `local` 执行器加一层包装脚本（`ssh` 到跳板机再 `powershell`）过渡。
+
+**要不要装 Agent**：不要。引擎在你能执行命令的地方运行，通过 SSH / HTTP / SQL 触达目标。
+
+**演练会不会误伤生产**：会，所以有 `plan`、preflight 闸门、`risk: high` 的审批、每步超时和逆序回滚。但根本保障是评审：剧本进 Git，和变更单一起走。

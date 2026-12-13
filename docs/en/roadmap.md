@@ -1,0 +1,91 @@
+# Roadmap and comparison
+
+## Who it is for
+
+- Teams with a **real active-active, primary/standby or multi-site architecture** that must prove "we can switch" every year
+- SREs, DBAs and operations leads who have been asked "where are the drill records"
+- Teams that want the switchover runbook in Git without buying a commercial DR platform
+- Organisations already managing infrastructure with Terraform / Ansible, where changes go through pull requests
+
+## Who it is not for
+
+- Single-datacenter systems with no DR objective (solve high availability first)
+- Buyers looking for a "one-click automated DR failover" product; this is a drill tool, the switch is still defined and approved by you
+- Organisations that require a vendor 7×24 support contract before procurement
+- Teams that want the tool to decide when to switch; that judgement belongs to a human
+
+## Comparison
+
+| | drrehearsal | Chaos Mesh / ChaosBlade / LitmusChaos | Commercial DR (DRCC / IStorM DR / Dell DRA) |
+|---|---|---|---|
+| Primary question | can we switch, and can we prove it | what breaks when X fails | can we switch, with vendor support |
+| Core action | a real failover change | fault injection | replication + switchover |
+| Environments | VMs, databases, storage, network, K8s, humans | mostly Kubernetes | the vendor's replication stack |
+| Evidence | hash-chained, self-contained, offline-verifiable | experiment results | audit reports, vendor-defined format |
+| Integration | five primitives plus an escape hatch | CRDs and probes | vendor connectors |
+| Deployment | one binary | operator plus CRDs | a platform |
+| Cost | free | free | six figures |
+| Lock-in | none | medium (K8s ecosystem) | high |
+
+The three compose rather than compete:
+
+- use a chaos tool to find the weakness;
+- use drrehearsal to practise the recovery, measure RTO/RPO and file the evidence;
+- if a commercial replication stack is already running, drrehearsal can still drive its switchover API over `ssh` / `http`.
+
+## Roadmap
+
+Versions follow [GitHub Releases](https://github.com/fadewalk/drrehearsal/releases).
+
+### v0.1 — usable (current)
+
+- `drrehearsal.dev/v1alpha1` document model with strict parsing and variable expansion
+- Four phases: preflight / switch / verify / rollback
+- Five transports: ssh / http / sql / local / manual
+- Ordered execution, per-step timeouts, approval gates, reverse rollback, Ctrl-C recovery
+- Measured RTO, RPO extracted from replication state
+- Hash-chained evidence with `verify`
+- Terminal summary plus single-file HTML report
+- SQLite index, pure Go, no cgo
+- Six platform binaries: Linux / macOS / Windows × amd64 / arm64
+
+### v0.2 — close the access gaps
+
+- `known_hosts` verification (the most important known gap)
+- WinRM transport for Windows hosts
+- Per-step retry, restricted to idempotent steps
+- `--parallel` for independent verify steps
+- `plan --json` for pipeline policy checks
+
+### v0.3 — team workflows
+
+- PostgreSQL storage backend (the `internal/store` boundary is already there)
+- `drrehearsal diff <run-a> <run-b>`: compare step timings and outcomes
+- Prometheus metric assertions (`expect.prometheus`)
+- Notification webhooks on completion
+
+### v0.4 — trust and visibility
+
+- Signing: `drrehearsal sign`, cosign-compatible, answering "who ran this"
+- Multi-party approval recorded into the evidence chain
+- Read-only web console for history, reports and run comparison
+- Compliance export bundle (PDF + JSON + verification script)
+
+### v1.0 — stable
+
+- Frozen document API with a backwards-compatibility promise
+- Plugin SDK for out-of-tree transports
+- Migration tooling (v1alpha1 → v1)
+
+## Versioning policy
+
+- During `v0.x`, the `drrehearsal.dev/v1alpha1` format stays backwards compatible within the alpha line.
+- CLI flags may be added; existing flags do not change meaning.
+- Breaking changes appear under **Breaking** in the release notes with migration steps.
+- Schema changes migrate automatically at startup; old databases open directly.
+
+## Contributing
+
+- Have a real scenario? Open a [Discussion](https://github.com/fadewalk/drrehearsal/discussions) describing the system and the switchover flow.
+- Found a bug? Open an issue with `drrehearsal version`, a redacted drill excerpt and the evidence record.
+- Want to send code? Read [Design notes](/en/design) first and check the change fits the "small core, wide escape hatch" direction.

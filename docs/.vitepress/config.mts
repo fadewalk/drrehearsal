@@ -1,11 +1,11 @@
 import { defineConfig } from 'vitepress'
 
-const repo = 'https://github.com/fadewalk/rehearsal'
-const site = 'https://fadewalk.github.io/rehearsal/'
+const repo = 'https://github.com/fadewalk/drrehearsal'
+const site = 'https://fadewalk.github.io/drrehearsal/'
 
 const zhTheme = {
   logo: '/logo.svg',
-  siteTitle: 'rehearsal',
+  siteTitle: 'drrehearsal',
   search: { provider: 'local' as const },
   editLink: {
     pattern: `${repo}/edit/main/docs/:path`,
@@ -61,13 +61,13 @@ const zhTheme = {
   darkModeSwitchTitle: '切换到深色',
   footer: {
     message: '以 Apache-2.0 许可证开源。',
-    copyright: 'Copyright © 2026 rehearsal contributors'
+    copyright: 'Copyright © 2026 drrehearsal contributors'
   }
 }
 
 const enTheme = {
   logo: '/logo.svg',
-  siteTitle: 'rehearsal',
+  siteTitle: 'drrehearsal',
   search: { provider: 'local' as const },
   editLink: {
     pattern: `${repo}/edit/main/docs/:path`,
@@ -123,21 +123,21 @@ const enTheme = {
   darkModeSwitchTitle: 'Switch to dark',
   footer: {
     message: 'Released under the Apache-2.0 License.',
-    copyright: 'Copyright © 2026 rehearsal contributors'
+    copyright: 'Copyright © 2026 drrehearsal contributors'
   }
 }
 
 export default defineConfig({
-  base: '/rehearsal/',
-  title: 'rehearsal',
+  base: '/drrehearsal/',
+  title: 'drrehearsal',
   description: 'Disaster recovery drills as code, with evidence you can audit.',
   cleanUrls: true,
   lastUpdated: true,
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/rehearsal/logo.svg' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/drrehearsal/logo.svg' }],
     ['meta', { name: 'theme-color', content: '#0f172a' }],
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: 'rehearsal — 容灾演练即代码' }],
+    ['meta', { property: 'og:title', content: 'drrehearsal — 容灾演练即代码' }],
     [
       'meta',
       {
@@ -150,7 +150,7 @@ export default defineConfig({
   ],
   themeConfig: {
     logo: '/logo.svg',
-    siteTitle: 'rehearsal',
+    siteTitle: 'drrehearsal',
     socialLinks: [{ icon: 'github', link: repo }]
   },
   locales: {

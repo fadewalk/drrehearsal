@@ -1,62 +1,57 @@
-# rehearsal
+# drrehearsal
 
 **Disaster recovery drills as code, with evidence you can audit.**
 
-A drill is a YAML file. Run it from a terminal or a CI job. You get a measured
-RTO, a measured RPO, a reverse rollback when something fails halfway, and a
-hash-chained record of every command that actually executed.
+A drill is a YAML file. Run it from a terminal or a CI job. You get a measured RTO, a measured RPO, a reverse rollback when something fails halfway, and a hash-chained record of every command that actually executed.
 
-[中文说明](README.zh-CN.md) · [Design notes](docs/design.md) · [Drill spec](docs/drill-spec.md)
+[![ci](https://github.com/fadewalk/drrehearsal/actions/workflows/ci.yml/badge.svg)](https://github.com/fadewalk/drrehearsal/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/fadewalk/drrehearsal)](https://github.com/fadewalk/drrehearsal/releases)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![go](https://img.shields.io/badge/go-1.24%2B-00ADD8.svg)](go.mod)
+
+[中文说明](README.zh-CN.md) · [Documentation](https://fadewalk.github.io/drrehearsal/) · [Design notes](docs/en/design.md) · [Drill spec](docs/en/drill-spec.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/architecture-en-dark.svg">
+  <img alt="drrehearsal architecture: drill document, engine, five transports, target systems" src="docs/public/architecture-en-light.svg">
+</picture>
 
 ```bash
-go install github.com/fadewalk/rehearsal/cmd/rehearsal@latest
-rehearsal run examples/01-hello.yaml
+go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest
+drrehearsal run examples/01-hello.yaml
 ```
 
-```
-run 20261213-190815-b48d  hello-rehearsal (三分钟跑通第一个演练)
-  [preflight] 本机 shell 可用                    ✓  3ms
-  [switch] 模拟一次切换动作                      ✓  1s
-  [verify] 验证服务已在新端接管                  ✓  4ms
-────────────────────────────────────────────────────────────────
+```text
+run       20261213-190815-b48d
+drill     hello-drill (三分钟跑通第一个演练)
 status    PASSED
 RTO       1.0s  (target 10.0s)  [met]
 steps     3/3 passed
-evidence  ~/.rehearsal/evidence/20261213-190815-b48d
+evidence  ~/.drrehearsal/evidence/20261213-190815-b48d
 ```
 
 ## Why this exists
 
-Chaos engineering answers *what breaks when this component fails*. A DR drill
-answers a different question: *can we move production to the other site, in the
-promised time, without losing data, and prove it to an auditor?*
+Chaos engineering answers *what breaks when this component fails*. A DR drill answers a different question: *can we move production to the other site, in the promised time, without losing data, and prove it to an auditor?*
 
-The open source ecosystem is excellent at the first question — Chaos Mesh,
-ChaosBlade and LitmusChaos all do it well. It has almost nothing for the second.
-That layer lives in commercial DR products, internal platforms that never leave
-the company that built them, and Word documents titled "切换手册 v3 最终版".
+The open source ecosystem is excellent at the first question — Chaos Mesh, ChaosBlade and LitmusChaos all do it well. It has almost nothing for the second. That layer lives in commercial DR products, internal platforms that never leave the company that built them, and Word documents titled "切换手册 v3 最终版".
 
-Rehearsal is that missing layer:
+drrehearsal is that missing layer:
 
 - **Drill as code.** A versioned YAML document, reviewed like any other change.
-- **Not a fault injector.** Every step is a real change: fence, promote, shift
-  traffic, drain, verify.
-- **Five transports, not five hundred connectors.** `ssh`, `http`, `sql`,
-  `local`, `manual` reach essentially everything in a datacenter.
-- **Measured, not declared.** RTO is wall clock from first switch to first
-  passing verify. RPO comes from the replication system, not from optimism.
-- **Evidence, not logs.** Every step is a JSON record with the exact command,
-  output, exit code and timing, chained with SHA-256. `rehearsal verify`
-  detects an edited record.
+- **Not a fault injector.** Every step is a real change: fence, promote, shift traffic, drain, verify.
+- **Five transports, not five hundred connectors.** `ssh`, `http`, `sql`, `local`, `manual` reach essentially everything in a datacenter.
+- **Measured, not declared.** RTO is wall clock from the first switch to the first passing verify. RPO comes from the replication system, not from optimism.
+- **Evidence, not logs.** Every step is a JSON record with the exact command, output, exit code and timing, chained with SHA-256. `drrehearsal verify` detects an edited record.
 
 ## A real drill
 
 ```yaml
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 metadata:
   name: mysql-primary-failover
-  title: MySQL 主库故障切换
+  title: MySQL primary failover
   owner: dba
 
 spec:
@@ -82,7 +77,7 @@ spec:
 
   preflight:
     - id: replication-caught-up
-      name: 备库复制延迟在阈值内
+      name: replica lag within threshold
       target: new-primary
       run: mysql -N -e "SHOW REPLICA STATUS\G" | awk -F': ' '/Seconds_Behind_Source/{print $2}'
       expect:
@@ -90,7 +85,7 @@ spec:
 
   steps:
     - id: fence-old-primary
-      name: 隔离旧主库，杜绝脑裂
+      name: fence the old primary to prevent split brain
       target: old-primary
       phase: switch
       risk: high
@@ -99,7 +94,7 @@ spec:
       rollback: systemctl start mysqld
 
     - id: promote-replica
-      name: 提升备库为可写主库
+      name: promote the replica to writable primary
       target: new-primary
       phase: switch
       risk: high
@@ -108,7 +103,7 @@ spec:
       rollback: mysql -e "SET GLOBAL read_only=ON;"
 
     - id: verify-writable
-      name: 新主库可写
+      name: new primary accepts writes
       target: new-primary-sql
       phase: verify
       run: SELECT @@read_only
@@ -117,14 +112,13 @@ spec:
 ```
 
 ```bash
-rehearsal plan drills/mysql-failover.yaml   # what would happen, touching nothing
-rehearsal run  drills/mysql-failover.yaml   # do it, gate by gate
-rehearsal report <run-id> --html out.html   # a single file you can attach
-rehearsal verify <run-id>                   # re-hash the evidence chain
+drrehearsal plan   drills/mysql-failover.yaml   # what would happen, touching nothing
+drrehearsal run    drills/mysql-failover.yaml   # do it, gate by gate
+drrehearsal report <run-id> --html out.html     # a single file you can attach
+drrehearsal verify <run-id>                     # re-hash the evidence chain
 ```
 
-More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml),
-[Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml).
+More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml), [Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml).
 
 ## The access model
 
@@ -136,16 +130,15 @@ More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mys
 | `local` | the escape hatch: `kubectl`, `aws`, `govc`, any binary, any script |
 | `manual` | a human gate: console action, NOC sign-off, change approval |
 
-There is no Oracle connector, no F5 connector, no VMware connector, and that is
-the point. Oracle Data Guard switchover is `ssh` + `sql`. F5 failover is
-`http`. Ceph demotion is `ssh`. Adding a connector per product is how these
-projects die.
+There is no Oracle connector, no F5 connector, no VMware connector, and that is the point. Oracle Data Guard switchover is `ssh` + `sql`. F5 failover is `http`. Ceph demotion is `ssh`. Adding a connector per product is how these projects die.
 
 Windows (WinRM) is the honest gap and is on the roadmap.
 
+See [the transport matrix](https://fadewalk.github.io/drrehearsal/transports) for how fifteen real systems map onto five primitives.
+
 ## How it relates to other tools
 
-| | rehearsal | Chaos Mesh / ChaosBlade / Litmus | Commercial DR (DRCC, IStorM, Dell DRA) |
+| | drrehearsal | Chaos Mesh / ChaosBlade / Litmus | Commercial DR (DRCC, IStorM, Dell DRA) |
 |---|---|---|---|
 | Primary question | can we switch and prove it | what breaks when X fails | can we switch, with vendor support |
 | Core action | a real failover change | fault injection | replication + switchover |
@@ -153,25 +146,32 @@ Windows (WinRM) is the honest gap and is on the roadmap.
 | Evidence | hash-chained, self-contained | experiment results | audit reports, vendor lock-in |
 | Cost | free | free | six figures |
 
-They compose. Use a chaos tool to find the weakness, use rehearsal to practice
-the recovery and file the proof.
+They compose. Use a chaos tool to find the weakness, use drrehearsal to practise the recovery and file the proof.
+
+## Install
+
+| Platform | amd64 | arm64 |
+|---|---|---|
+| Linux | `drrehearsal_*_linux_amd64.tar.gz` | `drrehearsal_*_linux_arm64.tar.gz` |
+| macOS | `drrehearsal_*_darwin_amd64.tar.gz` | `drrehearsal_*_darwin_arm64.tar.gz` |
+| Windows | `drrehearsal_*_windows_amd64.zip` | `drrehearsal_*_windows_arm64.zip` |
+
+Each release ships `checksums.txt`. Or `go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest`, or `make build` from source. No cgo, no external services, no database to provision.
 
 ## Commands
 
-```
-rehearsal validate <drill.yaml>          check the document
-rehearsal plan <drill.yaml>              show the plan, touch nothing
-rehearsal run <drill.yaml> [--yes]       execute
-rehearsal list [--limit N]               recent runs
-rehearsal report <run-id> [--html path]  terminal or single-file HTML
-rehearsal verify <run-id>                re-hash the evidence chain
-rehearsal executors                      list transports
-rehearsal version                        print the version
+```text
+drrehearsal validate <drill.yaml>          check the document
+drrehearsal plan <drill.yaml>              show the plan, touch nothing
+drrehearsal run <drill.yaml> [--yes]       execute
+drrehearsal list [--limit N]               recent runs
+drrehearsal report <run-id> [--html path]  terminal or single-file HTML
+drrehearsal verify <run-id>                re-hash the evidence chain
+drrehearsal executors                      list transports
+drrehearsal version                        print the version
 ```
 
-State lives in `~/.rehearsal/` by default: `rehearsal.db` (SQLite, pure Go) for
-the run index and `evidence/<run-id>/` for the records. Override with `--db`
-and `--evidence-dir`.
+State lives in `~/.drrehearsal/` by default: `drrehearsal.db` (SQLite, pure Go) for the run index and `evidence/<run-id>/` for the records. Override with `--db` and `--evidence-dir`.
 
 ## Safety model
 
@@ -179,31 +179,38 @@ and `--evidence-dir`.
 - per-step timeouts (default 5m)
 - approval gates on high-risk steps, with the step name in the prompt
 - reverse rollback of attempted steps only
-- rollback runs without prompts, on a fresh context, so a cancelled drill can
-  still recover
+- rollback runs without prompts, on a fresh context, so a cancelled drill can still recover
+- HTTP step rollback never replays the original request
 - `plan` and `--dry-run` never touch a target
 
-It does not guess. No `rollback` means the step is skipped during unwind and
-reported. No RPO measurement means the report says `not measured`.
+It does not guess. No `rollback` means the step is skipped during unwind and reported. No RPO measurement means the report says `not measured`.
+
+## Documentation
+
+Full documentation, in Chinese and English: **<https://fadewalk.github.io/drrehearsal/>**
+
+- [Getting started](https://fadewalk.github.io/drrehearsal/en/getting-started)
+- [Architecture](https://fadewalk.github.io/drrehearsal/en/architecture)
+- [Transports](https://fadewalk.github.io/drrehearsal/en/transports)
+- [Evidence](https://fadewalk.github.io/drrehearsal/en/evidence)
+- [Drill spec](docs/en/drill-spec.md)
+- [Design notes](docs/en/design.md)
+- [Roadmap and comparison](https://fadewalk.github.io/drrehearsal/en/roadmap)
 
 ## Status
 
-v0.1, usable. The document format is `rehearsal.dev/v1alpha1` and will stay
-backwards compatible within the alpha line.
+v0.1, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
 
-Roadmap: `known_hosts` verification, WinRM, parallel verify steps, PostgreSQL
-store, run comparison, Prometheus assertions, signing, multi-user approvals,
-read-only web console.
+Roadmap: `known_hosts` verification, WinRM, parallel verify steps, PostgreSQL store, run comparison, Prometheus assertions, signing, multi-user approvals, read-only web console.
 
 ## Build
 
 ```bash
-make build     # bin/rehearsal
+make build     # bin/drrehearsal
 make test      # unit tests
 make lint      # go vet
+make docs      # build the documentation site (needs Node 20+)
 ```
-
-Requires Go 1.24+. No cgo, no external services, no database to provision.
 
 ## License
 
