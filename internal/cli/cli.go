@@ -16,6 +16,7 @@ import (
 
 	"github.com/fadewalk/drrehearsal/internal/engine"
 	"github.com/fadewalk/drrehearsal/internal/executor"
+	"github.com/fadewalk/drrehearsal/internal/render"
 	"github.com/fadewalk/drrehearsal/internal/report"
 	"github.com/fadewalk/drrehearsal/internal/spec"
 	"github.com/fadewalk/drrehearsal/internal/store"
@@ -94,20 +95,44 @@ func newValidateCmd() *cobra.Command {
 }
 
 func newPlanCmd() *cobra.Command {
-	return &cobra.Command{
+	var format string
+	cmd := &cobra.Command{
 		Use:   "plan <drill.yaml>",
 		Short: "Show what a run would do, touching nothing",
-		Args:  cobra.ExactArgs(1),
+		Long: `Show what a run would do, touching nothing.
+
+--format mermaid renders the drill as a flowchart: phases as blocks, one node
+per step, risk and expectations on the node, failure paths dashed.
+--format mermaid-seq renders it as a sequence diagram, which answers the
+question a change board asks first: which systems get touched, in what order.
+
+Both are plain text. Paste them into a PR, a wiki page or a change ticket and
+GitHub renders them natively, no extra tooling.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			d, err := spec.Load(args[0])
 			if err != nil {
 				return err
 			}
-			e := engine.New(engine.Options{Out: os.Stdout, DryRun: true})
-			_, err = e.Plan(d)
-			return err
+
+			switch format {
+			case "", "text":
+				e := engine.New(engine.Options{Out: os.Stdout, DryRun: true})
+				_, err = e.Plan(d)
+				return err
+			case "mermaid":
+				fmt.Print(render.MermaidFlow(d))
+				return nil
+			case "mermaid-seq":
+				fmt.Print(render.MermaidSequence(d))
+				return nil
+			default:
+				return fmt.Errorf("unknown format %q: use text, mermaid or mermaid-seq", format)
+			}
 		},
 	}
+	cmd.Flags().StringVar(&format, "format", "text", "output format: text, mermaid, mermaid-seq")
+	return cmd
 }
 
 func newRunCmd(g *globalOptions) *cobra.Command {

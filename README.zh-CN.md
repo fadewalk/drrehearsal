@@ -163,6 +163,8 @@ Windows（WinRM）是诚实的缺口，在路线图上。
 ```text
 drrehearsal validate <drill.yaml>          校验文档
 drrehearsal plan <drill.yaml>              展示计划，不碰目标
+drrehearsal plan <drill.yaml> --format mermaid      流程图：阶段、风险、失败路径
+drrehearsal plan <drill.yaml> --format mermaid-seq  顺序图：碰了哪些系统、各几次
 drrehearsal run <drill.yaml> [--yes]       执行
 drrehearsal list [--limit N]               最近的运行
 drrehearsal report <run-id> [--html path]  终端摘要或单文件 HTML

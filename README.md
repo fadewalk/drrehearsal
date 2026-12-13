@@ -163,6 +163,8 @@ Each release ships `checksums.txt`. Or `go install github.com/fadewalk/drrehears
 ```text
 drrehearsal validate <drill.yaml>          check the document
 drrehearsal plan <drill.yaml>              show the plan, touch nothing
+drrehearsal plan <drill.yaml> --format mermaid      flowchart of phases, risk, failure paths
+drrehearsal plan <drill.yaml> --format mermaid-seq  sequence diagram: who gets touched, how often
 drrehearsal run <drill.yaml> [--yes]       execute
 drrehearsal list [--limit N]               recent runs
 drrehearsal report <run-id> [--html path]  terminal or single-file HTML
