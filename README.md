@@ -1,6 +1,10 @@
-# drrehearsal
+<p align="center">
+  <img src="docs/public/logo.svg" width="84" alt="drrehearsal">
+</p>
 
-**Disaster recovery drills as code, with evidence you can audit.**
+<h1 align="center">drrehearsal</h1>
+
+<p align="center"><b>Disaster recovery drills as code, with evidence you can audit.</b></p>
 
 A drill is a YAML file. Run it from a terminal or a CI job. You get a measured RTO, a measured RPO, a reverse rollback when something fails halfway, and a hash-chained record of every command that actually executed.
 

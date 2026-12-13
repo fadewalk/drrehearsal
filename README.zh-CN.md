@@ -1,6 +1,10 @@
-# drrehearsal
+<p align="center">
+  <img src="docs/public/logo.svg" width="84" alt="drrehearsal">
+</p>
 
-**容灾演练即代码，产出可审计的证据。**
+<h1 align="center">drrehearsal</h1>
+
+<p align="center"><b>容灾演练即代码，产出可审计的证据。</b></p>
 
 一场演练就是一个 YAML 文件。在终端或 CI 里跑一次，得到实测的 RTO、实测的 RPO、失败时的逆序回滚，以及一份逐条哈希链接的、记录每条真实执行命令的证据链。
 
