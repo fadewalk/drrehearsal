@@ -149,6 +149,7 @@ rehearsal list [--limit N]               最近的执行记录
 rehearsal report <run-id> [--html path]  终端报告或单文件 HTML
 rehearsal verify <run-id>                重算证据链
 rehearsal executors                      列出传输原语
+rehearsal version                        版本号
 ```
 
 状态默认落在 `~/.rehearsal/`：`rehearsal.db`（纯 Go SQLite）存执行索引，`evidence/<run-id>/` 存证据。可用 `--db` 和 `--evidence-dir` 覆盖。

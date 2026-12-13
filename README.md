@@ -166,6 +166,7 @@ rehearsal list [--limit N]               recent runs
 rehearsal report <run-id> [--html path]  terminal or single-file HTML
 rehearsal verify <run-id>                re-hash the evidence chain
 rehearsal executors                      list transports
+rehearsal version                        print the version
 ```
 
 State lives in `~/.rehearsal/` by default: `rehearsal.db` (SQLite, pure Go) for

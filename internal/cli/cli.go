@@ -60,6 +60,7 @@ SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
 		newReportCmd(&g),
 		newVerifyCmd(&g),
 		newExecutorCmd(),
+		newVersionCmd(),
 	)
 	root.SetVersionTemplate("rehearsal {{.Version}}\n")
 
@@ -290,6 +291,16 @@ func newExecutorCmd() *cobra.Command {
 				fmt.Println(n)
 			}
 			return nil
+		},
+	}
+}
+
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the version",
+		Run: func(cmd *cobra.Command, args []string) {
+			fmt.Printf("rehearsal %s\n", Version)
 		},
 	}
 }
