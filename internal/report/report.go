@@ -178,6 +178,12 @@ func fmtDurationOpt(d time.Duration) string {
 	if d < 0 {
 		return "not measured"
 	}
+	// A measured RPO of exactly zero is the best possible outcome (no data
+	// lost), not a missing value. fmtDuration renders zero as "-", which would
+	// read as "unknown" next to a "met" verdict.
+	if d == 0 {
+		return "0s"
+	}
 	return fmtDuration(d)
 }
 

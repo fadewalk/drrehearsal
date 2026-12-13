@@ -217,7 +217,13 @@ func (e *Engine) finish(sum *Summary, d *spec.Drill, ev *evidence.Writer) (*Summ
 }
 
 func (e *Engine) executeStep(parent context.Context, d *spec.Drill, s spec.Step, ev *evidence.Writer, runID string) Outcome {
-	target := d.Spec.Targets[s.Target]
+	return e.executeOn(parent, d, s, d.Spec.Targets[s.Target], ev, runID)
+}
+
+// executeOn is executeStep with the target supplied by the caller. Rollback
+// uses it to redirect an HTTP undo to the local shell, because reusing the
+// original Method/Path/Body would replay the change instead of undoing it.
+func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, target spec.Target, ev *evidence.Writer, runID string) Outcome {
 	out := Outcome{Step: s, Target: target, StartedAt: time.Now()}
 
 	label := fmt.Sprintf("[%s] %s", s.Phase, s.Name)
@@ -315,6 +321,12 @@ func (e *Engine) rollback(d *spec.Drill, sum *Summary, ev *evidence.Writer, runI
 		if s.Rollback == "" {
 			continue
 		}
+		target := d.Spec.Targets[s.Target]
+		if target.Executor == "manual" {
+			fmt.Fprintf(e.opts.Out, "  - undo %s skipped (manual step, nothing to execute)\n", s.Name)
+			continue
+		}
+
 		rb := s
 		rb.Phase = spec.PhaseRollback
 		rb.ID = s.ID + ":rollback"
@@ -326,8 +338,20 @@ func (e *Engine) rollback(d *spec.Drill, sum *Summary, ev *evidence.Writer, runI
 		rb.Expect = nil
 		rb.Measure = nil
 
+		if target.Executor == "http" {
+			// An undo for an HTTP step is almost never the same endpoint with
+			// an inverted payload, so it is written as a shell command (curl
+			// and friends). Keeping the original Method/Path/Body would replay
+			// the request that changed production.
+			rb.Method = ""
+			rb.Path = ""
+			rb.Body = ""
+			rb.Headers = nil
+			target = spec.Target{Executor: "local"}
+		}
+
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		o := e.executeStep(ctx, d, rb, ev, runID)
+		o := e.executeOn(ctx, d, rb, target, ev, runID)
 		cancel()
 		sum.Outcomes = append(sum.Outcomes, o)
 		if o.Status != StatusPassed {
