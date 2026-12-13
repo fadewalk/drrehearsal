@@ -1,21 +1,6 @@
 <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="drrehearsal">
-  <defs>
-    <linearGradient id="dr-bg" x1="0" y1="0" x2=".35" y2="1">
-      <stop offset="0%" stop-color="#fb8b3c"/>
-      <stop offset="42%" stop-color="#ef6a12"/>
-      <stop offset="100%" stop-color="#c8450a"/>
-    </linearGradient>
-    <linearGradient id="dr-sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity=".16"/>
-      <stop offset="54%" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-    <mask id="dr-cut">
-      <rect width="64" height="64" fill="#fff"/>
-      <rect x="27.4" y="26.4" width="11.4" height="11.4" rx="3.6" fill="#000"/>
-    </mask>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="url(#dr-bg)"/>
-  <rect width="64" height="64" rx="16" fill="url(#dr-sheen)"/>
-  <path d="M18.8 12.4h8.1a19.6 19.6 0 0 1 0 39.2h-8.1z" fill="#ffffff" mask="url(#dr-cut)"/>
-  <rect x="0.55" y="0.55" width="62.9" height="62.9" rx="15.6" fill="none" stroke="#ffffff" stroke-opacity=".24" stroke-width="1.1"/>
+  <rect width="64" height="64" rx="15" fill="#ea580c"/>
+  <g transform="translate(0.64 0.64) scale(0.98)">
+    <path fill="#ffffff" fill-rule="evenodd" d="M23.2 11.6A24.2 20.4 0 0 1 23.2 52.4L17.1 52.4A0.9 0.9 0 0 1 16.2 51.5L16.2 12.5A0.9 0.9 0 0 1 17.1 11.6ZM27.6 20.8L36.8 20.8A1.8 1.8 0 0 1 38.6 22.6L38.6 41.4A1.8 1.8 0 0 1 36.8 43.2L27.6 43.2A1.8 1.8 0 0 1 25.8 41.4L25.8 22.6A1.8 1.8 0 0 1 27.6 20.8Z"/>
+  </g>
 </svg>
