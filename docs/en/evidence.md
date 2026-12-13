@@ -10,8 +10,8 @@ Logs are for debugging: timestamps, levels, messages, sampled, rotated, deleted.
 
 Every run writes a series of JSON records under `<evidence-dir>/<run-id>/`, one per step, named `NNN-<step-id>.json`, where the number is execution order.
 
-![Evidence chain: each record carries the previous SHA-256](/evidence-en-light.svg){.dr-light-only}
-![Evidence chain: each record carries the previous SHA-256](/evidence-en-dark.svg){.dr-dark-only}
+![Evidence chain: each record carries the previous SHA-256](/evidence-en-light.svg){.dr-light-only .dr-wide}
+![Evidence chain: each record carries the previous SHA-256](/evidence-en-dark.svg){.dr-dark-only .dr-wide}
 
 ## One record
 

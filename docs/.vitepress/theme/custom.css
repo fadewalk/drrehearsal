@@ -227,3 +227,9 @@ body {
 .vp-doc img {
   border-radius: 10px;
 }
+
+/* Architecture and lifecycle diagrams: scale vector art to the content width */
+.vp-doc img.dr-wide {
+  width: 100% !important;
+  max-width: 100%;
+}

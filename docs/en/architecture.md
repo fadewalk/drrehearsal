@@ -1,7 +1,7 @@
 # Architecture
 
-![drrehearsal architecture: drill layer, engine layer, transport layer, target systems](/architecture-en-light.svg){.dr-light-only}
-![drrehearsal architecture: drill layer, engine layer, transport layer, target systems](/architecture-en-dark.svg){.dr-dark-only}
+![drrehearsal architecture: drill layer, engine layer, transport layer, target systems](/architecture-en-light.svg){.dr-light-only .dr-wide}
+![drrehearsal architecture: drill layer, engine layer, transport layer, target systems](/architecture-en-dark.svg){.dr-dark-only .dr-wide}
 
 Three layers, one direction. The document is the contract, the engine is generic, the transports are dumb.
 
@@ -21,8 +21,8 @@ It also blocks the instinct to add a connector per product, which is how these p
 
 ## Execution model
 
-![Lifecycle of one run: preflight gate, switch, verify, rollback](/lifecycle-en-light.svg){.dr-light-only}
-![Lifecycle of one run: preflight gate, switch, verify, rollback](/lifecycle-en-dark.svg){.dr-dark-only}
+![Lifecycle of one run: preflight gate, switch, verify, rollback](/lifecycle-en-light.svg){.dr-light-only .dr-wide}
+![Lifecycle of one run: preflight gate, switch, verify, rollback](/lifecycle-en-dark.svg){.dr-dark-only .dr-wide}
 
 A `run` goes through:
 

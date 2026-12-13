@@ -10,8 +10,8 @@
 
 drrehearsal 每次演练在 `<evidence-dir>/<run-id>/` 下写一串 JSON，每步一条，文件名是 `NNN-<step-id>.json`，序号就是执行顺序。
 
-![证据链：每条记录带上前一条的 SHA-256](/evidence-zh-light.svg){.dr-light-only}
-![证据链：每条记录带上前一条的 SHA-256](/evidence-zh-dark.svg){.dr-dark-only}
+![证据链：每条记录带上前一条的 SHA-256](/evidence-zh-light.svg){.dr-light-only .dr-wide}
+![证据链：每条记录带上前一条的 SHA-256](/evidence-zh-dark.svg){.dr-dark-only .dr-wide}
 
 ## 一条记录长什么样
 

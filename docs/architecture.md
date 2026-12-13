@@ -1,7 +1,7 @@
 # 架构
 
-![drrehearsal 架构：剧本层、引擎层、传输层、目标系统](/architecture-zh-light.svg){.dr-light-only}
-![drrehearsal 架构：剧本层、引擎层、传输层、目标系统](/architecture-zh-dark.svg){.dr-dark-only}
+![drrehearsal 架构：剧本层、引擎层、传输层、目标系统](/architecture-zh-light.svg){.dr-light-only .dr-wide}
+![drrehearsal 架构：剧本层、引擎层、传输层、目标系统](/architecture-zh-dark.svg){.dr-dark-only .dr-wide}
 
 三层，一个方向。剧本是契约，引擎是通用的，传输层是"哑"的。
 
@@ -21,8 +21,8 @@
 
 ## 执行模型
 
-![一次演练的生命周期：preflight 闸门、switch、verify、rollback](/lifecycle-zh-light.svg){.dr-light-only}
-![一次演练的生命周期：preflight 闸门、switch、verify、rollback](/lifecycle-zh-dark.svg){.dr-dark-only}
+![一次演练的生命周期：preflight 闸门、switch、verify、rollback](/lifecycle-zh-light.svg){.dr-light-only .dr-wide}
+![一次演练的生命周期：preflight 闸门、switch、verify、rollback](/lifecycle-zh-dark.svg){.dr-dark-only .dr-wide}
 
 一次 `run` 的步骤：
 
