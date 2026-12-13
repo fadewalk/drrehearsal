@@ -9,6 +9,6 @@
     <path d="M51.5 23.5L65 9.5H75L61.5 23.5Z"/>
   </g>
   <path fill="#ffffff" d="M8 25.5H56V48A5 5 0 0 1 51 53H13A5 5 0 0 1 8 48Z"/>
-  <path d="M24.6 42.4L30.3 47.5L41.2 32.6" fill="none" stroke="#15120f"
-        stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill="#15120f" d="M24.8 30.1A7.2 2.9 0 0 1 39.2 30.1V48.5A7.2 2.9 0 0 1 24.8 48.5Z"/>
+  <path fill="none" stroke="#ffffff" stroke-width="1.6" d="M24.8 34.7A7.2 2.9 0 0 0 39.2 34.7"/>
 </svg>
