@@ -1,4 +1,4 @@
-module github.com/fadewalk/rehearsal
+module github.com/fadewalk/drrehearsal
 
 go 1.26.0
 

@@ -14,12 +14,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/fadewalk/rehearsal/internal/engine"
-	"github.com/fadewalk/rehearsal/internal/executor"
-	"github.com/fadewalk/rehearsal/internal/report"
-	"github.com/fadewalk/rehearsal/internal/spec"
-	"github.com/fadewalk/rehearsal/internal/store"
-	"github.com/fadewalk/rehearsal/internal/text"
+	"github.com/fadewalk/drrehearsal/internal/engine"
+	"github.com/fadewalk/drrehearsal/internal/executor"
+	"github.com/fadewalk/drrehearsal/internal/report"
+	"github.com/fadewalk/drrehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/store"
+	"github.com/fadewalk/drrehearsal/internal/text"
 )
 
 // Version is injected at build time via -ldflags.
@@ -36,7 +36,7 @@ func Execute() int {
 	var g globalOptions
 
 	root := &cobra.Command{
-		Use:   "rehearsal",
+		Use:   "drrehearsal",
 		Short: "Disaster recovery drills as code, with evidence you can audit",
 		Long: `Rehearsal runs disaster recovery drills described in YAML.
 
@@ -62,7 +62,7 @@ SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
 		newExecutorCmd(),
 		newVersionCmd(),
 	)
-	root.SetVersionTemplate("rehearsal {{.Version}}\n")
+	root.SetVersionTemplate("drrehearsal {{.Version}}\n")
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -221,10 +221,10 @@ func newReportCmd(g *globalOptions) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {
-				return fmt.Errorf("--list is not implemented; use `rehearsal list`")
+				return fmt.Errorf("--list is not implemented; use `drdrrehearsal list`")
 			}
 			if len(args) == 0 {
-				return errors.New("run id is required (see `rehearsal list`)")
+				return errors.New("run id is required (see `drdrrehearsal list`)")
 			}
 			st, err := openStore(g.dbPath)
 			if err != nil {
@@ -300,17 +300,17 @@ func newVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print the version",
 		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Printf("rehearsal %s\n", Version)
+			fmt.Printf("drrehearsal %s\n", Version)
 		},
 	}
 }
 
 func defaultDB() string {
-	return filepath.Join(homeDir(), ".rehearsal", "rehearsal.db")
+	return filepath.Join(homeDir(), ".drrehearsal", "rehearsal.db")
 }
 
 func defaultEvidenceDir() string {
-	return filepath.Join(homeDir(), ".rehearsal", "evidence")
+	return filepath.Join(homeDir(), ".drrehearsal", "evidence")
 }
 
 func homeDir() string {

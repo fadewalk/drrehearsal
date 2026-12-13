@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/spec"
 )
 
 // HTTP calls a REST endpoint.

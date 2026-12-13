@@ -13,7 +13,7 @@ import (
 )
 
 // APIVersion is the only document version understood by this build.
-const APIVersion = "rehearsal.dev/v1alpha1"
+const APIVersion = "drrehearsal.dev/v1alpha1"
 
 // KindDrill is the only supported document kind.
 const KindDrill = "Drill"

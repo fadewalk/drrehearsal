@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fadewalk/rehearsal/internal/text"
+	"github.com/fadewalk/drrehearsal/internal/text"
 
-	"github.com/fadewalk/rehearsal/internal/assert"
-	"github.com/fadewalk/rehearsal/internal/evidence"
-	"github.com/fadewalk/rehearsal/internal/executor"
-	"github.com/fadewalk/rehearsal/internal/spec"
-	"github.com/fadewalk/rehearsal/internal/store"
+	"github.com/fadewalk/drrehearsal/internal/assert"
+	"github.com/fadewalk/drrehearsal/internal/evidence"
+	"github.com/fadewalk/drrehearsal/internal/executor"
+	"github.com/fadewalk/drrehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/store"
 )
 
 // Status values for a step or a run.

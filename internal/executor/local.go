@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/spec"
 )
 
 // Local runs a command on the machine executing the drill.

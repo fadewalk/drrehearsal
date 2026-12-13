@@ -100,7 +100,7 @@ const htmlSource = `<!DOCTYPE html>
   <footer>
     Evidence chain: <code>{{.EvidenceDir}}</code><br>
     Each step is an immutable record with a SHA-256 digest chained to the previous record.
-    Verify with <code>rehearsal verify {{.RunID}}</code>.
+    Verify with <code>drdrrehearsal verify {{.RunID}}</code>.
   </footer>
 </div>
 </body>

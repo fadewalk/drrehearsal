@@ -2,13 +2,13 @@
 # It proves that rehearsal itself works, and it is the fastest way to see
 # what a success and a failure look like.
 #
-#   rehearsal run examples/01-hello.yaml
+#   drrehearsal run examples/01-hello.yaml
 #
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 
 metadata:
-  name: hello-rehearsal
+  name: hello-drill
   title: 三分钟跑通第一个演练
   description: 不依赖任何外部环境，验证执行、断言、RTO 计量与证据链。
   owner: sre
@@ -18,7 +18,7 @@ spec:
   targets:
     local:
       executor: local
-      description: 执行 rehearsal 的这台机器
+      description: 执行 drrehearsal 的这台机器
 
   objectives:
     rto: 10s

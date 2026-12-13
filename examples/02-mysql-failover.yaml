@@ -10,10 +10,10 @@
 # Required environment:
 #   OLD_PRIMARY_HOST, NEW_PRIMARY_HOST, OPS_SSH_KEY, MYSQL_OPS_PASSWORD
 #
-#   rehearsal plan examples/02-mysql-failover.yaml
-#   rehearsal run  examples/02-mysql-failover.yaml
+#   drrehearsal plan examples/02-mysql-failover.yaml
+#   drrehearsal run  examples/02-mysql-failover.yaml
 #
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 
 metadata:

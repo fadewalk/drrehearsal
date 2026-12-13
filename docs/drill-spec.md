@@ -1,13 +1,13 @@
 # Drill specification
 
-`apiVersion: rehearsal.dev/v1alpha1`
+`apiVersion: drrehearsal.dev/v1alpha1`
 
 A drill is one YAML file. It is validated strictly: an unknown field is an
 error, not a warning. A typo in `rollbak` must never silently produce a drill
 that cannot undo itself.
 
 ```bash
-rehearsal validate drills/mysql-failover.yaml
+drrehearsal validate drills/mysql-failover.yaml
 ```
 
 ---
@@ -15,7 +15,7 @@ rehearsal validate drills/mysql-failover.yaml
 ## Document
 
 ```yaml
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 
 metadata:
@@ -273,7 +273,7 @@ environment of the target rather than inlining them in `run`.
 
 ## Validation rules
 
-`rehearsal validate` fails on:
+`drrehearsal validate` fails on:
 
 - wrong `apiVersion` or `kind`
 - missing `metadata.name`

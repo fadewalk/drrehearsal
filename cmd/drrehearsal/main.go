@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/fadewalk/rehearsal/internal/cli"
+	"github.com/fadewalk/drrehearsal/internal/cli"
 )
 
 func main() {

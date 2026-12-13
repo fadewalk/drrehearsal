@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/spec"
 )
 
 // SSH runs a command on a remote host.

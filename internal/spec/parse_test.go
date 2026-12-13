@@ -7,7 +7,7 @@ import (
 )
 
 const minimal = `
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 metadata:
   name: t
@@ -69,7 +69,7 @@ func TestParseFailsOnMissingEnv(t *testing.T) {
 
 func TestValidateCatchesStructuralProblems(t *testing.T) {
 	src := `
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 metadata:
   name: bad

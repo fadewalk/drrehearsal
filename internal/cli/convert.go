@@ -3,11 +3,11 @@ package cli
 import (
 	"time"
 
-	"github.com/fadewalk/rehearsal/internal/engine"
-	"github.com/fadewalk/rehearsal/internal/evidence"
-	"github.com/fadewalk/rehearsal/internal/report"
-	"github.com/fadewalk/rehearsal/internal/spec"
-	"github.com/fadewalk/rehearsal/internal/store"
+	"github.com/fadewalk/drrehearsal/internal/engine"
+	"github.com/fadewalk/drrehearsal/internal/evidence"
+	"github.com/fadewalk/drrehearsal/internal/report"
+	"github.com/fadewalk/drrehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/store"
 )
 
 // toReport converts a live run into the shared report shape.

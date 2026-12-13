@@ -8,10 +8,10 @@
 # Required environment:
 #   GSLB_BASE_URL, GSLB_TOKEN, SERVICE_PROBE_URL
 #
-#   rehearsal plan examples/04-site-switch.yaml
-#   rehearsal run  examples/04-site-switch.yaml
+#   drrehearsal plan examples/04-site-switch.yaml
+#   drrehearsal run  examples/04-site-switch.yaml
 #
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 
 metadata:

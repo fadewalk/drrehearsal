@@ -17,8 +17,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/fadewalk/rehearsal/internal/executor"
-	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/executor"
+	"github.com/fadewalk/drrehearsal/internal/spec"
 )
 
 // Record is one step's immutable account of itself.

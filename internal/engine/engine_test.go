@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fadewalk/rehearsal/internal/evidence"
-	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/evidence"
+	"github.com/fadewalk/drrehearsal/internal/spec"
 )
 
 func mustParse(t *testing.T, src string) *spec.Drill {
@@ -22,7 +22,7 @@ func mustParse(t *testing.T, src string) *spec.Drill {
 }
 
 const passingDrill = `
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 metadata:
   name: passing
@@ -49,7 +49,7 @@ spec:
 `
 
 const failingDrill = `
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 metadata:
   name: failing

@@ -10,7 +10,7 @@ import (
 	_ "github.com/go-sql-driver/mysql" // mysql driver
 	_ "github.com/jackc/pgx/v5/stdlib" // postgres driver, registered as "pgx"
 
-	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/spec"
 )
 
 // SQL runs a single statement and renders the result set as tab separated

@@ -5,9 +5,9 @@
 # v0.1. kubectl through exec.local is enough, it works against any cluster and
 # any version, and it keeps this binary free of a client-go dependency.
 #
-#   rehearsal run examples/03-k8s-node-drain.yaml --yes
+#   drrehearsal run examples/03-k8s-node-drain.yaml --yes
 #
-apiVersion: rehearsal.dev/v1alpha1
+apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill
 
 metadata:

@@ -1,11 +1,11 @@
-BINARY := rehearsal
+BINARY := drrehearsal
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -s -w -X github.com/fadewalk/rehearsal/internal/cli.Version=$(VERSION)
+LDFLAGS := -s -w -X github.com/fadewalk/drrehearsal/internal/cli.Version=$(VERSION)
 
 .PHONY: build test lint fmt clean demo release-check
 
 build:
-	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/rehearsal
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/drrehearsal
 
 test:
 	go test ./...

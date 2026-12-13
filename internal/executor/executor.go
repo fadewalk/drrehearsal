@@ -15,7 +15,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/spec"
 )
 
 // Result is what an executor observed.

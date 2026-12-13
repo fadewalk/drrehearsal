@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fadewalk/rehearsal/internal/executor"
-	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/executor"
+	"github.com/fadewalk/drrehearsal/internal/spec"
 )
 
 // Check returns nil when the result satisfies every expectation on the step.

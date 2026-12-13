@@ -153,7 +153,7 @@ difference is structure and tamper resistance:
 - one JSON record per step: exact command, exact stdout/stderr, exit code,
   start time, duration, target, executor, risk
 - records are chained: each carries the SHA-256 of the previous record
-- `rehearsal verify <run>` re-hashes the chain and reports the first broken link
+- `drrehearsal verify <run>` re-hashes the chain and reports the first broken link
 - the HTML report is a single file with no external assets, so it survives
   being emailed, archived, or attached to a change ticket for seven years
 

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fadewalk/rehearsal/internal/executor"
-	"github.com/fadewalk/rehearsal/internal/spec"
+	"github.com/fadewalk/drrehearsal/internal/executor"
+	"github.com/fadewalk/drrehearsal/internal/spec"
 )
 
 func TestNoExpectRequiresSuccess(t *testing.T) {

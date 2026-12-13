@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fadewalk/rehearsal/internal/text"
+	"github.com/fadewalk/drrehearsal/internal/text"
 )
 
 // Report is the transport-neutral view of a run. Both the live engine and the
