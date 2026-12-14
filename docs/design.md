@@ -31,12 +31,13 @@
 | 传输 | 覆盖 |
 |---|---|
 | `ssh` | Linux / Unix 主机，以及主机上的一切数据库 CLI、中间件脚本、存储厂商 CLI、自研工具 |
+| `winrm` | Windows 主机，只有 PowerShell 的那半边：域控、SQL Server 见证、IIS、文件服务 |
 | `http` | 云 API、GSLB / DNS、Kubernetes Ingress、服务网格、特性开关、业务健康检查、Webhook |
 | `sql` | 数据层证明：新主可写吗、备库追平了吗、行数对得上吗 |
 | `local` | 逃生舱：任何 CLI、任何 `kubectl`、任何厂商二进制、任何脚本 |
 | `manual` | 只有人能确认的事：机房控制台、NOC 电话、业务签字 |
 
-Windows 是唯一诚实的缺口。WinRM 计划作为第六个原语，在那之前用 `local` 加包装脚本过渡。
+Windows 走 `winrm`，这是第六个原语：`run` 里写 PowerShell，脚本以 `-EncodedCommand` 送过去，绕开 cmd.exe / WinRM / PowerShell 三层解析。
 
 其余都是组合。F5 切换是 `http`；Oracle Data Guard switchover 是 `ssh` + `sql`；Ceph 降级是 `ssh`；VMware HA 准入控制是 `http` 打 vCenter；Kubernetes 排水是 `local` + `kubectl`。工具从来不需要知道 F5 是什么。
 
@@ -162,7 +163,7 @@ SRE 书里 8.6 节说事故响应是一场排练。对演练来说，推论更�
 - **不做混沌平台**。不注故障、不做稳态假设循环、不做实验调度。那是 Chaos Mesh 的地盘。drrehearsal 在故障之后，在有人必须决定"切不切"的那一刻。
 - **不做备份产品**。不备份、不管保留策略、不跟存储阵列打交道。它验证恢复流程能不能走通。
 - **不做 CMDB**。target 写在剧本里。四千台主机就从 CMDB 生成文档，不要让这个工具变成 CMDB。
-- **不做工作流引擎**。v0.1 没有任意 DAG、没有分支、没有循环。一场演练是带闸门的序列。真的有并行需求时，会带着证据加，而不是靠猜。
+- **不做工作流引擎**。没有任意 DAG、没有分支、没有循环。一场演练是带闸门的序列。唯一的并行是独立的 verify 断言：它们的成败互不影响，所以并发有意义；switch 步骤永远顺序执行，因为它们互相依赖。
 
 ## 版本与路线
 

@@ -48,13 +48,15 @@ datacenter is reachable through one of five transports.**
 | Transport | Covers |
 |---|---|
 | `ssh` | Linux/Unix hosts, and therefore every database CLI, middleware console, storage vendor CLI and custom script on them |
+| `winrm` | Windows hosts where only PowerShell exists: domain controllers, the SQL Server witness, IIS, file services |
 | `http` | Cloud APIs, GSLB/DNS services, Kubernetes ingress, service meshes, feature flags, business health endpoints, webhooks |
 | `sql` | Data-level proof: is the new primary writable, did the replica catch up, do row counts agree |
 | `local` | The escape hatch. Any CLI, any kubectl, any vendor binary, any script |
 | `manual` | Things only a human can confirm: a console in a datacenter, a phone call to the NOC, a business sign-off |
 
-Windows is the one honest gap. WinRM is planned as a sixth transport; until
-then `local` plus a wrapper script covers it.
+Windows goes through `winrm`, the sixth primitive: the step holds PowerShell,
+and the script travels as `-EncodedCommand`, sidestepping the three parsers a
+plain command line would pass through.
 
 Everything else is composition. F5 failover is `http`. Oracle Data Guard
 switchover is `ssh` plus `sql`. Ceph demotion is `ssh`. VMware HA admission
@@ -232,13 +234,15 @@ when multiple people need to browse history together, and not before.
   talk to storage arrays. It verifies that the recovery procedure works.
 - **Being a CMDB.** Targets are declared in the drill. If you have 4,000 hosts,
   generate the document from your CMDB; do not make this tool one.
-- **Being a workflow engine.** No arbitrary DAGs, no branching, no loops in
-  v0.1. A drill is a sequence with gates. When real users need parallelism, it
-  will be added with evidence, not speculation.
+- **Being a workflow engine.** No arbitrary DAGs, no branching, no loops. A
+  drill is a sequence with gates. The one exception is independent verify
+  assertions: their outcomes cannot affect each other, so running them
+  concurrently is honest. Switch steps stay ordered, because they depend on
+  each other.
 
 ## Roadmap
 
-- v0.2 — `known_hosts` verification, WinRM transport, per-step retries,
+- v0.2 — done: `known_hosts` verification, WinRM transport, per-step retries,
   `--parallel` for independent verify steps
 - v0.3 — Postgres store, run comparison (`drrehearsal diff <a> <b>`), Prometheus
   metric assertions, notification webhooks
