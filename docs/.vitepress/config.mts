@@ -35,6 +35,8 @@ const zhTheme = {
         { text: '接入矩阵', link: '/transports' },
         { text: '证据链', link: '/evidence' },
         { text: '索引与对比', link: '/store' },
+        { text: '签名与审批', link: '/trust' },
+        { text: '控制台与导出', link: '/console' },
         { text: 'YAML 可视化', link: '/visualize' }
       ]
     },
@@ -99,6 +101,8 @@ const enTheme = {
         { text: 'Transports', link: '/en/transports' },
         { text: 'Evidence', link: '/en/evidence' },
         { text: 'Index and comparison', link: '/en/store' },
+        { text: 'Signatures and approvals', link: '/en/trust' },
+        { text: 'Console and bundles', link: '/en/console' },
         { text: 'YAML as a diagram', link: '/en/visualize' }
       ]
     },

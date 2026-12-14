@@ -50,6 +50,9 @@ drrehearsal 补的就是这一层：
 - **证据，不是日志。** 每步一条 JSON，记录原样命令、输出、退出码与耗时，用 SHA-256 逐条链接。`drrehearsal verify` 能发现被改过的记录。
 - **监控系统也是断言来源。** `expect.prometheus` 直接向 Prometheus 要一个数并判定，"三个副本都活着"不必再写 shell 一行流。
 - **两次演练可以对比。** 笔记本上一个 SQLite 文件，团队用 PostgreSQL。`drrehearsal diff` 按步骤配对，指出是哪一步变慢了。
+- **签名，而不只是哈希链。** 哈希链看不见自己被截断。对"记录数 + 链头"的 Ed25519 签名补上这一刀，`openssl` 不装本工具也能验。
+- **该两个人签字的时候就两个人。** `requiredApprovals: 2` 让高风险步骤等到两个不同的人签字才执行，名字和时间进证据，不只留在终端回滚区。
+- **控制台和导出包。** `serve` 是给没跑演练的人看的只读控制台；`export` 打出一个 zip，带报告、原始记录、清单、校验和与 `verify.sh`。
 
 ## 一个真实的演练
 
@@ -125,7 +128,7 @@ drrehearsal report <run-id> --html out.html     # 能直接附进工单的单文
 drrehearsal verify <run-id>                     # 重算证据链
 ```
 
-更多示例：[hello](examples/01-hello.yaml)、[MySQL 切换](examples/02-mysql-failover.yaml)、[Kubernetes 排水](examples/03-k8s-node-drain.yaml)、[站点切换](examples/04-site-switch.yaml)、[Windows AD 切换](examples/05-windows-ad-failover.yaml)、[监控断言切换](examples/06-prometheus-gated.yaml)。
+更多示例：[hello](examples/01-hello.yaml)、[MySQL 切换](examples/02-mysql-failover.yaml)、[Kubernetes 排水](examples/03-k8s-node-drain.yaml)、[站点切换](examples/04-site-switch.yaml)、[Windows AD 切换](examples/05-windows-ad-failover.yaml)、[监控断言切换](examples/06-prometheus-gated.yaml)、[双人复核](examples/07-two-person-approval.yaml)。
 
 ## 接入模型
 
@@ -176,12 +179,17 @@ drrehearsal plan <drill.yaml> --format mermaid-seq  顺序图：碰了哪些系�
 drrehearsal run <drill.yaml> [--yes]       执行
 drrehearsal list [--limit N]               最近的运行
 drrehearsal report <run-id> [--html path]  终端摘要或单文件 HTML
-drrehearsal verify <run-id>                重算证据链
+drrehearsal verify <run-id> [--pub key.pub]  重算证据链；校验签名
+drrehearsal diff <run-a> <run-b> [--fail-on-regression]  对比两次演练
+drrehearsal keygen                         生成 Ed25519 签名密钥
+drrehearsal sign <run-id> [--signer 名字]  给链头盖章
+drrehearsal export <run-id> [--out 路径]   打成一个可审计的 zip（带 verify.sh）
+drrehearsal serve [--addr host:port]       只读控制台
 drrehearsal executors                      列出传输原语
 drrehearsal version                        版本
 ```
 
-状态默认在 `~/.drrehearsal/`：`drrehearsal.db`（SQLite，纯 Go）存运行索引，`evidence/<run-id>/` 存记录。可用 `--db` 和 `--evidence-dir` 覆盖。
+状态默认在 `~/.drrehearsal/`：`drrehearsal.db`（SQLite，纯 Go）存运行索引，`evidence/<run-id>/` 存记录。可用 `--db` 和 `--evidence-dir` 覆盖；要让团队共享历史，把 `--store` 或 `DRREHEARSAL_STORE` 指向 PostgreSQL。见[索引与对比](https://fadewalk.github.io/drrehearsal/store)。
 
 ## 安全模型
 
@@ -203,15 +211,18 @@ drrehearsal version                        版本
 - [架构](https://fadewalk.github.io/drrehearsal/architecture)
 - [接入矩阵](https://fadewalk.github.io/drrehearsal/transports)
 - [证据链](https://fadewalk.github.io/drrehearsal/evidence)
+- [索引与对比](https://fadewalk.github.io/drrehearsal/store)
+- [签名与审批](https://fadewalk.github.io/drrehearsal/trust)
+- [控制台与导出](https://fadewalk.github.io/drrehearsal/console)
 - [剧本规范](docs/drill-spec.md)
 - [设计取舍](docs/design.md)
 - [路线图与对比](https://fadewalk.github.io/drrehearsal/roadmap)
 
 ## 状态
 
-v0.3，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
+v0.4，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
 
-下一步：签名（`drrehearsal sign`，cosign 兼容）、多人审批记录、只读 Web 控制台、合规导出包。
+下一步：带外身份的审批服务、keyless 签名（Sigstore/cosign）与透明日志、控制台权限模型、固定版式 PDF 包。
 
 ## 构建
 

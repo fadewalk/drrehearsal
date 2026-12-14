@@ -58,19 +58,26 @@
 - 并行 verify：`parallel: true` 的相邻断言同时跑，`--max-parallel` 控宽度
 - `plan --format json`：给流水线做策略检查，凭据全部脱敏
 
-### v0.3 — 团队协作（当前完成）
+### v0.3 — 团队协作（已完成）
 
 - PostgreSQL 索引后端：`--store` / `DRREHEARSAL_STORE`，与 SQLite 共用同一套语句
 - `drrehearsal diff <run-a> <run-b>`：按 step id 配对，标出变慢、状态翻转、新增步骤，`--fail-on-regression` 可直接做门禁
 - Prometheus 指标断言：`expect.prometheus`，Prometheus 求值，工具只比一个数
 - 通知 Webhook：`spec.notify`，按终态触发，投递本身进证据链，失败不影响演练结论
 
-### v0.4 — 可信与可视
+### v0.4 — 可信与可视（当前完成）
 
-- 签名：`drrehearsal sign`，cosign 兼容，解决"谁跑的"
-- 多人审批记录（审批人写入证据链）
-- 只读 Web 控制台：浏览历史、看报告、比较两次演练
-- 证据导出为合规包（PDF + JSON + 校验脚本）
+- 签名：`drrehearsal sign`，Ed25519 分离签名，签的是"记录数 + 链头"，补上哈希链看不见截断的缺口；`verify --pub` 用你信任的公钥验，`openssl` 不装本工具也能验
+- 多人审批：`requiredApprovals: N`，N 个不同的人签字才执行，签字人与时间写进证据 `meta`
+- 只读 Web 控制台：`serve`，浏览历史、看报告、现场验链、对比两次演练
+- 合规导出包：`export`，一个 zip 带报告、原始记录、`manifest.json`、`SHA256SUMS` 和 `verify.sh`
+
+### v0.5 — 组织级
+
+- 审批服务：OIDC / OTP 带外身份，真正做得到职责分离，而不是同一终端输两个名字
+- keyless 签名（Sigstore / cosign）与透明日志，解决公钥分发
+- 控制台只读之外的权限模型（RBAC、访问审计）
+- 固定版式的 PDF 合规包（现在是 HTML，打印即 PDF）
 
 ### v1.0 — 稳定
 

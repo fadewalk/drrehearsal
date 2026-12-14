@@ -58,19 +58,26 @@ Versions follow [GitHub Releases](https://github.com/fadewalk/drrehearsal/releas
 - Parallel verify: adjacent `parallel: true` assertions run together, `--max-parallel` caps the width
 - `plan --format json` for pipeline policy checks, with every credential redacted
 
-### v0.3 — team workflows (current)
+### v0.3 — team workflows (done)
 
 - PostgreSQL index backend: `--store` / `DRREHEARSAL_STORE`, sharing one set of statements with SQLite
 - `drrehearsal diff <run-a> <run-b>`: pairs steps by id, marks slower steps, status flips and new steps; `--fail-on-regression` turns it into a gate
 - Prometheus assertions: `expect.prometheus`, evaluated by Prometheus, compared by the tool
 - Notification webhooks: `spec.notify`, filtered by terminal status, delivery recorded in the evidence chain, and a failed webhook never rewrites the verdict
 
-### v0.4 — trust and visibility
+### v0.4 — trust and visibility (current)
 
-- Signing: `drrehearsal sign`, cosign-compatible, answering "who ran this"
-- Multi-party approval recorded into the evidence chain
-- Read-only web console for history, reports and run comparison
-- Compliance export bundle (PDF + JSON + verification script)
+- Signing: `drrehearsal sign`, a detached Ed25519 signature over "record count + chain head", closing the gap a hash chain cannot see (truncation). `verify --pub` checks it against a key you trust, and `openssl` checks it without this tool
+- Multi-party approval: `requiredApprovals: N` needs N distinct names before the step runs; names and times land in the evidence `meta`
+- Read-only web console: `serve`, for history, reports, live chain checks and run comparison
+- Compliance bundle: `export`, one zip with the report, the original records, `manifest.json`, `SHA256SUMS` and `verify.sh`
+
+### v0.5 — organisation scale
+
+- An approval service with out-of-band identity (OIDC, OTP) for real separation of duties, instead of two names typed on one terminal
+- Keyless signing (Sigstore / cosign) and a transparency log, solving public key distribution
+- A permission model for the console beyond read-only (RBAC, access audit)
+- A fixed-layout PDF bundle (today the report is HTML; printing gives PDF)
 
 ### v1.0 — stable
 

@@ -150,6 +150,7 @@ preflight:
 | `phase` | string | `switch` / `verify`（`preflight` 写在 preflight 段） |
 | `risk` | string | `low` / `medium` / `high`，默认 `low` |
 | `approval` | bool | 为 true 且风险非 low 时，执行前停一次 |
+| `requiredApprovals` | int | 需要几个不同的人签字，默认 1；要配 `approval: true` |
 | `timeout` | duration | 单步超时，默认 5m |
 | `run` | string | 命令（local / ssh / sql） |
 | `method` `path` `body` `headers` | | HTTP 专用 |
@@ -167,6 +168,23 @@ preflight:
 - **重试必须挂在幂等步骤上。** 重跑一个"把主库降级"的步骤，等于把事故跑第二遍。没有 `idempotent: true` 的步骤写 `retries`，`validate` 直接报错。
 - **并行只对 verify 开放。** 切换步骤之间是有先后的，前一步造出后一步的前提；断言之间才是彼此独立的。
 - **每次重试各有各的超时。** `timeout: 30s` + `retries: 2` 意味着三次各 30 秒，不是三次共 30 秒。
+
+### 风险与审批
+
+`risk` 是给人看的警示，不改变执行。`approval: true` 会让非 low 风险的步骤在动手前停下来等一句确认；`--yes` 可以跳过（CI、dry-run）。
+
+要两个人签字，加 `requiredApprovals`：
+
+```yaml
+- id: promote-standby
+  phase: switch
+  risk: high
+  approval: true
+  requiredApprovals: 2
+  run: promote --to standby
+```
+
+名字必须不同，同一个人输两次会让这一步直接失败。签字人、时间写进证据记录的 `meta.approval.N.by` / `.at`，事后可查。机制的边界见[签名与审批](/trust)。
 
 ## expect
 

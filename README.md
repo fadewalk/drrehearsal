@@ -50,6 +50,9 @@ drrehearsal is that missing layer:
 - **Evidence, not logs.** Every step is a JSON record with the exact command, output, exit code and timing, chained with SHA-256. `drrehearsal verify` detects an edited record.
 - **Monitoring is an assertion source.** `expect.prometheus` asks Prometheus for a number and grades it, so "three replicas are up" is checkable without a shell one-liner.
 - **Runs are comparable.** One SQLite file on a laptop, PostgreSQL for a team. `drrehearsal diff` pairs two runs step by step and names the step that got slower.
+- **Signed, not just chained.** A hash chain cannot see its own tail being cut. An Ed25519 signature over the record count and chain head closes that, and `openssl` can check it without installing this tool.
+- **Two names when it matters.** `requiredApprovals: 2` refuses to run a high-risk step until two distinct people sign off; the names and times go into the evidence, not the scrollback.
+- **A console and a bundle.** `serve` is a read-only console for people who did not run the drill. `export` produces one zip with the report, records, manifest, checksums and a `verify.sh`.
 
 ## A real drill
 
@@ -126,7 +129,7 @@ drrehearsal verify <run-id>                     # re-hash the evidence chain
 drrehearsal diff <run-a> <run-b>                # what drifted between two runs
 ```
 
-More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml), [Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml), [Windows AD failover](examples/05-windows-ad-failover.yaml), [Prometheus-gated cutover](examples/06-prometheus-gated.yaml).
+More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml), [Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml), [Windows AD failover](examples/05-windows-ad-failover.yaml), [Prometheus-gated cutover](examples/06-prometheus-gated.yaml), [two-person approval](examples/07-two-person-approval.yaml).
 
 ## The access model
 
@@ -177,8 +180,12 @@ drrehearsal plan <drill.yaml> --format mermaid-seq  sequence diagram: who gets t
 drrehearsal run <drill.yaml> [--yes]       execute
 drrehearsal list [--limit N]               recent runs
 drrehearsal report <run-id> [--html path]  terminal or single-file HTML
-drrehearsal verify <run-id>                re-hash the evidence chain
+drrehearsal verify <run-id> [--pub key.pub]   re-hash the chain; check the signature
 drrehearsal diff <run-a> <run-b> [--fail-on-regression]   compare two runs
+drrehearsal keygen                         create an Ed25519 signing key
+drrehearsal sign <run-id> [--signer name]  sign the chain head
+drrehearsal export <run-id> [--out path]   one auditable zip with verify.sh
+drrehearsal serve [--addr host:port]       read-only console over the index
 drrehearsal executors                      list transports
 drrehearsal version                        print the version
 ```
@@ -189,7 +196,7 @@ State lives in `~/.drrehearsal/` by default: `drrehearsal.db` (SQLite, pure Go) 
 
 - preflight gates abort before anything changes
 - per-step timeouts (default 5m)
-- approval gates on high-risk steps, with the step name in the prompt
+- approval gates on high-risk steps, with the step name in the prompt; `requiredApprovals` asks for distinct people
 - reverse rollback of attempted steps only
 - rollback runs without prompts, on a fresh context, so a cancelled drill can still recover
 - HTTP step rollback never replays the original request
@@ -205,15 +212,18 @@ Full documentation, in Chinese and English: **<https://fadewalk.github.io/drrehe
 - [Architecture](https://fadewalk.github.io/drrehearsal/en/architecture)
 - [Transports](https://fadewalk.github.io/drrehearsal/en/transports)
 - [Evidence](https://fadewalk.github.io/drrehearsal/en/evidence)
+- [Index and comparison](https://fadewalk.github.io/drrehearsal/en/store)
+- [Signatures and approvals](https://fadewalk.github.io/drrehearsal/en/trust)
+- [Console and bundles](https://fadewalk.github.io/drrehearsal/en/console)
 - [Drill spec](docs/en/drill-spec.md)
 - [Design notes](docs/en/design.md)
 - [Roadmap and comparison](https://fadewalk.github.io/drrehearsal/en/roadmap)
 
 ## Status
 
-v0.3, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
+v0.4, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
 
-Next: signing (`drrehearsal sign`, cosign-compatible), multi-party approval records, a read-only web console, compliance export bundles.
+Next: an approval service with out-of-band identity, keyless signing (Sigstore/cosign) and a transparency log, RBAC for the console, fixed-layout PDF bundles.
 
 ## Build
 

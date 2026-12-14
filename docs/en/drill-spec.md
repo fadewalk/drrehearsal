@@ -196,6 +196,7 @@ steps:
     phase: switch                  # preflight | switch | verify | rollback
     risk: high                     # low | medium | high (default low)
     approval: true                 # block for confirmation
+    requiredApprovals: 2           # how many distinct sign-offs (default 1)
     timeout: 120s                  # default 5m
     run: mysql -e "..."            # command (ssh/local/sql)
     method: POST                   # HTTP verb (http)
@@ -242,6 +243,11 @@ steps:
 `approval: true` on a non-low-risk step blocks for a terminal confirmation
 unless `--yes` is passed. Use it on every step that removes capacity or
 redirects traffic.
+
+`requiredApprovals` asks for that many distinct names; the same person twice
+fails the step. Who signed and when lands in the evidence record under
+`meta.approval.N.by` / `.at`. See [signatures and approvals](/en/trust) for
+what the mechanism does and does not prove.
 
 ### expect
 

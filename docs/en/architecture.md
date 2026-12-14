@@ -31,7 +31,8 @@ A `run` goes through:
 3. **preflight**: executed in order. Any failure aborts immediately with status `ABORTED` and no rollback, because nothing changed.
 4. **switch / verify**: executed in document order. Each step checks `approval`, runs under `timeout`, evaluates assertions, and appends a JSON record.
 5. **Failure handling**: on error or `SIGINT`, unwind — reverse order, only steps actually attempted, no approval prompts, on a fresh context.
-6. **Wrap up**: compute RTO, extract RPO, write the index, print the summary, return the exit code.
+6. **Wrap up**: compute RTO, extract RPO, write the index, deliver notifications, print the summary, return the exit code.
+7. **Afterwards**: `sign` stamps the chain head, `export` packs the report, records, public key and verify script into one file. Both work on the evidence directory and never touch a target.
 
 Details that are easy to get wrong:
 
@@ -48,11 +49,17 @@ internal/spec            document model, strict parsing, variable expansion, val
 internal/engine          ordering, phase semantics, approvals, timeouts, rollback, RTO clock
 internal/executor        ssh / http / sql / local / manual plus a static registry
 internal/assert          assertion evaluation: equals / contains / regex / jsonPath / status
-internal/evidence        record writer and hash-chain verification
-internal/store           SQLite index (modernc.org/sqlite, pure Go, no cgo)
+internal/evidence        record writer, hash-chain verification, chain head summary
+internal/signature       detached Ed25519 signing and verification
+internal/bundle          compliance zip: manifest + SHA256SUMS + verify.sh
+internal/store           SQLite / PostgreSQL index
+internal/prom            Prometheus querying: one sample, not a PromQL engine
+internal/diff            two runs compared by step id
+internal/web             read-only console (html/template, no frontend build)
 internal/report          terminal summary and single-file HTML
 internal/text            display-width padding so CJK tables line up
-internal/cli             cobra commands: validate / plan / run / list / report / verify / executors / version
+internal/cli             cobra commands: validate / plan / run / list / report / verify /
+                         diff / keygen / sign / export / serve / executors / version
 ```
 
 Dependencies point one way: `cli → engine → executor/assert/evidence/store`, with `report` depending only on `text`. `executor` does not know `engine` exists.
@@ -68,6 +75,7 @@ Executors register themselves in `init()` against a static table; `drrehearsal e
     └── 20261213-214012-9f3c/
         ├── 000-preflight.json   # one record per step, numbered by execution order
         ├── 001-switch.json
+        ├── signature.sig          # appears after signing; .manifest/.bin/.pub allow outside checks
         ├── 002-switch.json
         └── 003-verify.json
 ```
@@ -105,7 +113,7 @@ Full reasoning lives in [Design notes](/en/design).
 |---|---|
 | No native Kubernetes executor | `local` + `kubectl` is enough; another executor means another RBAC surface and version matrix |
 | No connector ecosystem | connector count always grows faster than maintenance capacity; six primitives plus an escape hatch cover reality |
-| No web UI in v0.1 | five useful minutes in a terminal beat six months of console; history browsing is a v0.4 problem |
+| Read-only web UI, never a write UI | the console is for people who did not run the drill; anything that changes state belongs in the terminal, where evidence is written |
 | YAML, not a UI-owned definition | drills must be reviewed next to runbooks and Terraform; UI ownership breaks that workflow |
-| Hash chain, not signatures | detects accidental edits and casual tampering; signing needs a key-management decision that should not be rushed |
+| Hash chain plus optional signature | the chain catches edits, the signature catches truncation and says who. Signing stays opt-in because key management is a decision, not a default |
 | No branching or loops | sequence plus gates already expresses a real switchover; DAGs are a different product |
