@@ -27,7 +27,7 @@ features:
     title: 证据链可自证
     details: 每步一条 JSON，记录原样命令、stdout、stderr、退出码与耗时，并用 SHA-256 逐条链接。drrehearsal verify 能指出第一条被改过的记录。
   - icon: 🔌
-    title: 五个原语接所有系统
+    title: 六个原语接所有系统
     details: ssh、http、sql、local、manual。Oracle Data Guard 是 ssh + sql，F5 切换是 http，Ceph 降级是 ssh，K8s 排水是 local + kubectl。
   - icon: 🧯
     title: 失败会自己往回走
@@ -39,7 +39,7 @@ features:
 
 <div class="dr-strip">
   <a href="./getting-started"><strong>5 分钟跑通</strong><span>下载二进制、跑第一个 hello 演练</span></a>
-  <a href="./transports"><strong>接入你的系统</strong><span>MySQL、Oracle、F5、Ceph、K8s 怎么落到五个原语</span></a>
+  <a href="./transports"><strong>接入你的系统</strong><span>MySQL、Oracle、F5、Ceph、K8s、AD 怎么落到六个原语</span></a>
   <a href="./evidence"><strong>看懂证据链</strong><span>审计要的不是日志，是可复核的记录</span></a>
 </div>
 

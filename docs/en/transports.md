@@ -1,16 +1,17 @@
 # Transports
 
-DR tooling is easily captured by "how many systems do you support". drrehearsal's answer: **it does not support systems, it supports five ways of getting a command to one.**
+DR tooling is easily captured by "how many systems do you support". drrehearsal's answer: **it does not support systems, it supports six ways of getting a command to one.**
 
 | Primitive | Reaches |
 |---|---|
 | `ssh` | Linux / Unix hosts, and everything on them: database CLIs, middleware scripts, storage vendor CLIs, in-house tools |
+| `winrm` | Windows hosts where only PowerShell exists: domain controllers, the SQL Server witness, IIS, file services |
 | `http` | cloud APIs, GSLB / DNS, Kubernetes ingress, service meshes, health endpoints, webhooks |
 | `sql` | data-level proof: is the new primary writable, did the replica catch up, do row counts agree |
 | `local` | the escape hatch: `kubectl`, `aws`, `govc`, any binary, any script |
 | `manual` | things only a human can confirm: a console in a datacenter, a call to the NOC, a business sign-off |
 
-An assertion can check any outcome, but **there are only five ways in**. That is not a capability gap; it is a maintenance boundary.
+An assertion can check any outcome, but **there are only six ways in**. That is not a capability gap; it is a maintenance boundary.
 
 ## ssh: the most general one
 
@@ -38,8 +39,48 @@ steps:
 Boundaries and traps:
 
 - **Every execution is a fresh session.** `cd` and `export` do not persist between steps. If several commands must share an environment, make it one command or use `bash -lc '...'`.
-- **`known_hosts` is not verified** in v0.1 (v0.2 closes it). Stay inside a trusted network, or pre-populate `~/.ssh/known_hosts`.
+- **Host keys are verified by default.** An unknown host is refused rather than trusted on first use. A disposable lab host can opt out with `insecureSkipHostKey: true`, which is recorded in the evidence; a production host should be pinned with `hostKeyFingerprint: SHA256:…`, which takes precedence over `known_hosts`.
 - `$` in a command is interpreted by the remote shell. Escape it or pass values through environment variables.
+
+## winrm: the Windows half
+
+The hard part of enterprise DR is rarely Linux - that half has SSH, Ansible and
+a decade of scripts. The hard part is Windows: domain controllers, the SQL
+Server witness, the IIS front end, the file share the business actually uses.
+Those hosts do not hand you a shell by default.
+
+```yaml
+targets:
+  dc02:
+    executor: winrm
+    host: 10.20.0.12
+    user: DOMAIN\\drill
+    password: ${WINRM_PASSWORD}
+    https: true
+    insecureSkipTLSVerify: true
+
+steps:
+  - id: promote-witness
+    phase: switch
+    target: dc02
+    run: |
+      $w = Get-SqlWitnessInfo -ClusterName "BOS-CLUSTER"
+      if ($w.State -ne 'Up') { throw "witness not up: $($w.State)" }
+```
+
+What to watch out for:
+
+- **`run` holds PowerShell, not cmd.** Multi-line scripts, `throw` and object
+  pipelines behave the way PowerShell behaves.
+- **The script travels via `-EncodedCommand`.** Nested quotes, newlines and
+  non-ASCII text survive intact, because the encoding sidesteps the three
+  parsers a plain command line would pass through.
+- **Ports default to 5985 (HTTP) and 5986 (HTTPS).** Picking the wrong one
+  produces a timeout that looks exactly like a firewall problem.
+- **Certificates are a real decision.** Self-signed certificates are normal in
+  private datacenters; `insecureSkipTLSVerify` gets you through, and
+  `plan --format json` marks the target `tls-insecure` so it shows up in the
+  change ticket instead of the postmortem.
 
 ## http: the de facto control plane
 
@@ -161,7 +202,7 @@ Execution pauses and prints the step name, then waits for Enter. `--yes` auto-ap
 | Kubernetes | `local` + `kubectl` | `kubectl drain` → `kubectl get pods -o wide` → `kubectl uncordon` |
 | Object storage / cloud | `http` | bucket policy, routing, health endpoints |
 | Storage arrays | `ssh` | vendor CLI (`symcli`, `ontap`), then query array state |
-| Windows hosts | `local` wrapper | jump-host script for now; WinRM is the sixth primitive in v0.2 |
+| Windows hosts | `winrm` | run PowerShell directly after `Enable-PSRemoting`: restart services, flip the witness, check replication |
 | Datacenter / humans | `manual` | on-site confirmation, sign-off, phone call |
 
 Nothing in this table needs a connector. The differences live in the commands, not in the transport.

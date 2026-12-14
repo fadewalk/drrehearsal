@@ -22,7 +22,7 @@
 | 核心动作 | 真实的切换变更 | 故障注入 | 复制 + 切换，绑定自家复制栈 |
 | 覆盖环境 | VM、数据库、存储、网络、K8s、人工 | 以 Kubernetes 为主 | 厂商的复制链路 |
 | 证据 | 哈希链、自包含、可离线校验 | 实验结果 | 审计报告，格式由厂商定 |
-| 接入方式 | 五个原语 + 逃生舱 | CRD / 探针 | 厂商连接器 |
+| 接入方式 | 六个原语 + 逃生舱 | CRD / 探针 | 厂商连接器 |
 | 部署 | 单二进制 | Operator + CRD | 一套平台 |
 | 成本 | 免费 | 免费 | 六位数起 |
 | 锁定 | 无 | 中（K8s 生态） | 高 |
@@ -31,31 +31,32 @@
 
 - 用混沌工具找薄弱点；
 - 用 drrehearsal 练恢复、量 RTO/RPO、留证据；
-- 商业灾备的复制栈如果已经在跑，drrehearsal 照样可以通过 `ssh` / `http` 去驱动它的切换接口。
+- 商业灾备的复制栈如果已经在跑，drrehearsal 照样可以通过 `ssh` / `winrm` / `http` 去驱动它的切换接口。
 
 ## 路线图
 
 版本以 [GitHub Releases](https://github.com/fadewalk/drrehearsal/releases) 为准。
 
-### v0.1 — 可用（当前）
+### v0.1 — 可用
 
 - 剧本模型 `drrehearsal.dev/v1alpha1`，严格解析、变量展开
 - 四个阶段：preflight / switch / verify / rollback
-- 五个传输原语：ssh / http / sql / local / manual
+- 六个传输原语：ssh / winrm / http / sql / local / manual
 - 顺序执行、每步超时、审批闸门、逆序回滚、Ctrl-C 恢复
+- 重试与并行（受约束：幂等才能重试，断言才能并行）
 - 实测 RTO、从复制状态提取 RPO
 - 哈希链证据 + `verify` 校验
 - 终端摘要 + 单文件 HTML 报告
 - SQLite 索引（纯 Go，无 cgo）
 - 六个平台二进制：Linux / macOS / Windows × amd64 / arm64
 
-### v0.2 — 补齐接入的短板
+### v0.2 — 补齐接入的短板（当前完成）
 
-- `known_hosts` 校验（当前缺口，优先级最高）
-- WinRM 传输原语，覆盖 Windows 主机
-- 单步重试策略（仅对幂等步骤开放）
-- 独立 verify 步骤的 `--parallel`
-- `plan --json`，方便流水线做策略检查
+- `known_hosts` 校验：默认拒绝未知主机，可钉指纹，放行要留痕
+- `winrm` 传输原语，覆盖 Windows 主机（PowerShell 走 `-EncodedCommand`）
+- 单步重试：只对 `idempotent: true` 的步骤开放，每次尝试独立超时
+- 并行 verify：`parallel: true` 的相邻断言同时跑，`--max-parallel` 控宽度
+- `plan --format json`：给流水线做策略检查，凭据全部脱敏
 
 ### v0.3 — 团队协作
 

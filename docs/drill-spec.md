@@ -52,6 +52,24 @@ target 是端点，`executor` 字段决定其余字段怎么解释。这样 sche
 | `user` | 登录用户 |
 | `privateKeyFile` | 私钥路径，支持 `~` |
 | `password` | 密码认证（不推荐，优先密钥） |
+| `knownHostsFile` | 主机密钥库，默认 `~/.ssh/known_hosts` |
+| `hostKeyFingerprint` | 直接钉住 `SHA256:…` 指纹，优先于 known_hosts |
+| `insecureSkipHostKey` | 跳过校验，仅限随时可重建的实验机；用了会写进证据 |
+
+主机密钥默认是要校验的。文件里的主机不认识、或者认识但密钥对不上，连接直接失败 —— 不会"第一次先信"。要临时放行，得显式写给 `insecureSkipHostKey: true`，终端、证据和 `plan --format json` 三处都会留下痕迹。
+
+### `executor: winrm`
+
+Windows 主机用 WinRM，`run` 里写的是 PowerShell 脚本（不是 cmd）。
+
+| 字段 | 说明 |
+|---|---|
+| `host` `port` `user` `password` | 与 ssh 共用；端口默认 5985（HTTP）/ `https: true` 时 5986 |
+| `https` | 走 TLS 的 5986 监听 |
+| `insecureSkipTLSVerify` | 允许自签证书，需要 `https: true` |
+| `caCertFile` | 指定 CA 证书，比关校验更接近生产 |
+
+脚本是 base64 UTF-16LE 编码后通过 `-EncodedCommand` 交给 PowerShell 的，所以 YAML 里的引号、换行、中文都不会在传递过程中被打散。
 
 ### `executor: http`
 
@@ -138,6 +156,16 @@ preflight:
 | `measure` | object | 观测提取，目前支持 RPO |
 | `rollback` | string | 撤销命令 |
 | `continueOnError` | bool | 失败是否继续（仅用于尽力而为的步骤） |
+| `idempotent` | bool | 声明这步重跑一次和跑一次结果相同 |
+| `retries` | int | 失败后额外重试次数，必须配 `idempotent: true` |
+| `retryDelay` | duration | 两次尝试之间的间隔，默认 3s |
+| `parallel` | bool | 允许和相邻的 verify 步骤同时跑，只能用在 verify 阶段 |
+
+三条规则不是随手加的：
+
+- **重试必须挂在幂等步骤上。** 重跑一个"把主库降级"的步骤，等于把事故跑第二遍。没有 `idempotent: true` 的步骤写 `retries`，`validate` 直接报错。
+- **并行只对 verify 开放。** 切换步骤之间是有先后的，前一步造出后一步的前提；断言之间才是彼此独立的。
+- **每次重试各有各的超时。** `timeout: 30s` + `retries: 2` 意味着三次各 30 秒，不是三次共 30 秒。
 
 ## expect
 

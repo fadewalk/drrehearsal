@@ -71,7 +71,7 @@ TEXT = {
         "eng_title": "引擎层 · 单个 Go 二进制",
         "cli_node": "CLI\\lvalidate · plan · run · report · verify\\l",
         "engine_node": "引擎\\l顺序执行 · 每步超时 · 审批闸门\\l失败逆序回滚 · RTO / RPO 计时\\l每步落盘：JSON 证据链 + SQLite 索引\\l",
-        "tr_title": "传输层 · 五个原语",
+        "tr_title": "传输层 · 六个原语",
         "tgt_title": "目标系统（不写连接器）",
         "tgt_node": "Linux / Unix 主机 · MySQL · PostgreSQL · Oracle DG · GSLB\\lDNS · 云 API · Kubernetes · 存储阵列 · Ceph · 人工控制台\\l",
         "ev_title": "证据与状态",
@@ -105,7 +105,7 @@ TEXT = {
         "eng_title": "Engine layer · one Go binary",
         "cli_node": "CLI\\lvalidate · plan · run · report · verify\\l",
         "engine_node": "Engine\\lordered execution · per-step timeout · approval gates\\lreverse rollback · RTO / RPO clock\\levery step persisted: JSON evidence chain + SQLite index\\l",
-        "tr_title": "Transport layer · five primitives",
+        "tr_title": "Transport layer · six primitives",
         "tgt_title": "Your systems (no connectors)",
         "tgt_node": "Linux / Unix hosts · MySQL · PostgreSQL · Oracle DG · GSLB\\lDNS · cloud APIs · Kubernetes · storage arrays · Ceph · consoles\\l",
         "ev_title": "Evidence and state",
@@ -165,13 +165,14 @@ def architecture_dot(lang: str, mode: str) -> str:
   subgraph cluster_tr {{
     label=<<b>{t['tr_title']}</b>>; labeljust=l; fontsize=12; fontcolor="{p['cluster_font']}";
     style="rounded,dashed"; color="{p['tr_border']}"; penwidth=1.1;
-    node [fillcolor="{p['tr_bg']}", color="{p['tr_border']}", fontname="{MONO}", fontsize=12, width=1.05, height=0.40];
+    node [fillcolor="{p['tr_bg']}", color="{p['tr_border']}", fontname="{MONO}", fontsize=11, width=0.80, height=0.40];
     tr_ssh    [label="ssh"];
+    tr_winrm  [label="winrm"];
     tr_http   [label="http"];
     tr_sql    [label="sql"];
     tr_local  [label="local"];
     tr_manual [label="manual"];
-    {{ rank=same; tr_ssh; tr_http; tr_sql; tr_local; tr_manual; }}
+    {{ rank=same; tr_ssh; tr_winrm; tr_http; tr_sql; tr_local; tr_manual; }}
   }}
 
   subgraph cluster_tgt {{
@@ -184,6 +185,7 @@ def architecture_dot(lang: str, mode: str) -> str:
   cli    -> engine [style=invis];
   engine -> tr_ssh [label="{t['l_eng_tr']}", color="{p['accent']}", fontcolor="{p['accent']}"];
   tr_ssh -> tgt    [label="{t['l_tr_tgt']}"];
+  tr_winrm -> tgt [style=invis];
   tr_http -> tgt [style=invis];
   tr_sql -> tgt [style=invis];
   tr_local -> tgt [style=invis];

@@ -17,7 +17,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/public/architecture-zh-dark.svg">
-  <img alt="drrehearsal 架构：剧本层、引擎层、五个传输原语、目标系统" src="docs/public/architecture-zh-light.svg">
+  <img alt="drrehearsal 架构：剧本层、引擎层、六个传输原语、目标系统" src="docs/public/architecture-zh-light.svg">
 </picture>
 
 ```bash
@@ -44,7 +44,7 @@ drrehearsal 补的就是这一层：
 
 - **演练即代码。** 版本化的 YAML 文档，像任何一次变更一样评审。
 - **不是故障注入器。** 每一步都是真实变更：隔离、提升、切流量、排水、验证。
-- **五个传输原语，不是五百个连接器。** `ssh`、`http`、`sql`、`local`、`manual` 足以触达数据中心里几乎一切。
+- **六个传输原语，不是五百个连接器。** `ssh`、`winrm`、`http`、`sql`、`local`、`manual` 足以触达数据中心里几乎一切。
 - **量出来的，不是写出来的。** RTO 是第一个 switch 开始到第一个 verify 通过的墙钟时间；RPO 从复制系统读数，不靠乐观。
 - **证据，不是日志。** 每步一条 JSON，记录原样命令、输出、退出码与耗时，用 SHA-256 逐条链接。`drrehearsal verify` 能发现被改过的记录。
 
@@ -122,13 +122,14 @@ drrehearsal report <run-id> --html out.html     # 能直接附进工单的单文
 drrehearsal verify <run-id>                     # 重算证据链
 ```
 
-更多示例：[hello](examples/01-hello.yaml)、[MySQL 切换](examples/02-mysql-failover.yaml)、[Kubernetes 排水](examples/03-k8s-node-drain.yaml)、[站点切换](examples/04-site-switch.yaml)。
+更多示例：[hello](examples/01-hello.yaml)、[MySQL 切换](examples/02-mysql-failover.yaml)、[Kubernetes 排水](examples/03-k8s-node-drain.yaml)、[站点切换](examples/04-site-switch.yaml)、[Windows AD 切换](examples/05-windows-ad-failover.yaml)。
 
 ## 接入模型
 
 | 传输 | 触达什么 |
 |---|---|
 | `ssh` | Linux/Unix 主机，以及主机上的一切数据库 CLI、中间件控制台、存储厂商 CLI 和脚本 |
+| `winrm` | Windows 主机，那边只有 PowerShell：域控、SQL Server 见证、IIS、文件服务 |
 | `http` | 云 API、GSLB/DNS、Kubernetes Ingress、服务网格、业务健康检查、Webhook |
 | `sql` | 数据层证明：可写性、复制位点、行数一致性 |
 | `local` | 逃生舱：`kubectl`、`aws`、`govc`、任何二进制、任何脚本 |
@@ -136,9 +137,9 @@ drrehearsal verify <run-id>                     # 重算证据链
 
 没有 Oracle 连接器、没有 F5 连接器、没有 VMware 连接器，这正是重点。Oracle Data Guard 切换是 `ssh` + `sql`，F5 切换是 `http`，Ceph 降级是 `ssh`。为每个产品加连接器，就是这类项目死掉的方式。
 
-Windows（WinRM）是诚实的缺口，在路线图上。
+Windows 主机走 `winrm`，`run` 里直接写 PowerShell。`ssh` 的主机密钥默认校验：不认识的主机直接拒绝，不做"首次连接先信一下"。
 
-十五种真实系统怎么映射到五个原语，见[接入矩阵](https://fadewalk.github.io/drrehearsal/transports)。
+十五种真实系统怎么映射到六个原语，见[接入矩阵](https://fadewalk.github.io/drrehearsal/transports)。
 
 ## 和相邻工具的关系
 
@@ -205,9 +206,9 @@ drrehearsal version                        版本
 
 ## 状态
 
-v0.1，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
+v0.2，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
 
-路线图：`known_hosts` 校验、WinRM、并行 verify、PostgreSQL 存储、演练对比、Prometheus 断言、签名、多人审批、只读 Web 控制台。
+下一步：PostgreSQL 存储、演练对比、Prometheus 断言、通知 Webhook、签名、多人审批、只读 Web 控制台。
 
 ## 构建
 

@@ -1,16 +1,17 @@
 # 接入矩阵
 
-容灾演练最容易被"支持多少种系统"绑架。drrehearsal 的答案是：**不支持系统，支持五种把命令送出去的方式**。
+容灾演练最容易被"支持多少种系统"绑架。drrehearsal 的答案是：**不支持系统，支持六种把命令送出去的方式**。
 
 | 原语 | 触达的东西 |
 |---|---|
 | `ssh` | Linux / Unix 主机，以及主机上的一切：数据库 CLI、中间件脚本、存储厂商 CLI、自研工具 |
+| `winrm` | Windows 主机：域控、SQL Server、IIS、Exchange、文件服务，openSSH 默认不开的那半边 |
 | `http` | 云 API、GSLB / DNS、Kubernetes Ingress、服务网格、业务健康检查、Webhook |
 | `sql` | 数据层证明：新主可写吗、复制追平了吗、行数对得上吗 |
 | `local` | 逃生舱：`kubectl`、`aws`、`govc`、任何二进制、任何脚本 |
 | `manual` | 只有人能确认的事：机房控制台、NOC 电话、业务签字 |
 
-一个断言可以检查结果，但**接入方式只有这五种**。这不是能力缺失，是维护成本的边界。
+一个断言可以检查结果，但**接入方式只有这六种**。这不是能力缺失，是维护成本的边界。
 
 ## ssh：最通用的那一个
 
@@ -38,8 +39,38 @@ steps:
 边界与坑：
 
 - **每次执行是一条独立会话**，不保留 `cd`、`export`。需要在同一环境里跑多步，就写成一条命令或用 `bash -lc '...'`。
-- **不校验 `known_hosts`**（v0.2 补）。当前请确保在可信网络内，或把目标写进 `~/.ssh/known_hosts` 后使用。
+- **默认校验主机密钥**。未知主机会被拒绝，不会"首次连接先信一下"。实验机可以用 `insecureSkipHostKey: true` 放行，但这条会写进证据。想钉死一台机器就用 `hostKeyFingerprint: SHA256:…`，它优先于 known_hosts。
 - 命令里的 `$` 会被远端 shell 解释，需要本机展开时用 `$$` 或写进环境变量。
+
+## winrm：Windows 的那半边
+
+企业容灾里最难的不是 Linux——那边你有 SSH、有 Ansible、有一堆脚本。难的是 Windows：域控、SQL Server 见证盘、IIS 前端、业务真正在用的文件共享。这些机器默认不给你 shell。
+
+```yaml
+targets:
+  dc02:
+    executor: winrm
+    host: 10.20.0.12
+    user: DOMAIN\drill
+    password: ${WINRM_PASSWORD}
+    https: true
+    insecureSkipTLSVerify: true
+
+steps:
+  - id: promote-witness
+    phase: switch
+    target: dc02
+    run: |
+      $w = Get-SqlWitnessInfo -ClusterName "BOS-CLUSTER"
+      if ($w.State -ne 'Up') { throw "witness not up: $($w.State)" }
+```
+
+边界与坑：
+
+- **`run` 里是 PowerShell，不是 cmd。** 多行脚本、`throw`、对象管道都按 PowerShell 语义走。
+- **脚本用 `-EncodedCommand` 传递。** 引号套引号、换行、中文都不会在半路被打散——这条路绕开的是 cmd.exe、WinRM 和 PowerShell 三层解析。
+- **端口默认 5985（HTTP）/ 5986（HTTPS）。** 猜错端口产生的超时，看起来和防火墙问题一模一样。
+- **证书校验是要管的。** 自签证书的机房很常见，`insecureSkipTLSVerify` 能过，但 `plan --format json` 会把 `tls-insecure` 标出来，方便在变更单里被看见。
 
 ## http：控制面的事实标准
 
@@ -161,7 +192,7 @@ steps:
 | Kubernetes | `local` + `kubectl` | `kubectl drain` → `kubectl get pods -o wide` → `kubectl uncordon` |
 | 对象存储 / 云 | `http` | 切桶策略、改路由、查健康端点 |
 | 存储阵列 | `ssh` | 厂商 CLI（如 `symcli`、`ontap`），切完后查阵列状态 |
-| Windows 主机 | `local` 包装 | 暂用跳板机脚本；WinRM 是 v0.2 的第六个原语 |
+| Windows 主机 | `winrm` | `Enable-PSRemoting` 后直接跑 PowerShell：重启服务、切见证、查复制 |
 | 机房 / 人工操作 | `manual` | 现场确认、签字、电话 |
 
 这张表里没有一个需要"写一个 connector"。它们的差异在命令里，不在传输方式里。

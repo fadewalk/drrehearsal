@@ -17,7 +17,7 @@ A drill is a YAML file. Run it from a terminal or a CI job. You get a measured R
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/public/architecture-en-dark.svg">
-  <img alt="drrehearsal architecture: drill document, engine, five transports, target systems" src="docs/public/architecture-en-light.svg">
+  <img alt="drrehearsal architecture: drill document, engine, six transports, target systems" src="docs/public/architecture-en-light.svg">
 </picture>
 
 ```bash
@@ -44,7 +44,7 @@ drrehearsal is that missing layer:
 
 - **Drill as code.** A versioned YAML document, reviewed like any other change.
 - **Not a fault injector.** Every step is a real change: fence, promote, shift traffic, drain, verify.
-- **Five transports, not five hundred connectors.** `ssh`, `http`, `sql`, `local`, `manual` reach essentially everything in a datacenter.
+- **Six transports, not five hundred connectors.** `ssh`, `winrm`, `http`, `sql`, `local`, `manual` reach essentially everything in a datacenter.
 - **Measured, not declared.** RTO is wall clock from the first switch to the first passing verify. RPO comes from the replication system, not from optimism.
 - **Evidence, not logs.** Every step is a JSON record with the exact command, output, exit code and timing, chained with SHA-256. `drrehearsal verify` detects an edited record.
 
@@ -122,13 +122,14 @@ drrehearsal report <run-id> --html out.html     # a single file you can attach
 drrehearsal verify <run-id>                     # re-hash the evidence chain
 ```
 
-More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml), [Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml).
+More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml), [Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml), [Windows AD failover](examples/05-windows-ad-failover.yaml).
 
 ## The access model
 
 | Transport | Reaches |
 |---|---|
 | `ssh` | Linux/Unix hosts, and through them every database CLI, middleware console, storage vendor CLI and script |
+| `winrm` | Windows hosts, where PowerShell is the only shell: domain controllers, SQL Server witness, IIS, file services |
 | `http` | cloud APIs, GSLB/DNS, Kubernetes ingress, service mesh, business health endpoints, webhooks |
 | `sql` | data-level proof: writability, replication position, row-count agreement |
 | `local` | the escape hatch: `kubectl`, `aws`, `govc`, any binary, any script |
@@ -136,9 +137,9 @@ More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mys
 
 There is no Oracle connector, no F5 connector, no VMware connector, and that is the point. Oracle Data Guard switchover is `ssh` + `sql`. F5 failover is `http`. Ceph demotion is `ssh`. Adding a connector per product is how these projects die.
 
-Windows (WinRM) is the honest gap and is on the roadmap.
+Windows hosts go through `winrm`, with the step's script written in PowerShell. Host keys are verified by default on `ssh`; an unknown host is refused rather than trusted on first connection.
 
-See [the transport matrix](https://fadewalk.github.io/drrehearsal/transports) for how fifteen real systems map onto five primitives.
+See [the transport matrix](https://fadewalk.github.io/drrehearsal/transports) for how fifteen real systems map onto six primitives.
 
 ## How it relates to other tools
 
@@ -205,9 +206,9 @@ Full documentation, in Chinese and English: **<https://fadewalk.github.io/drrehe
 
 ## Status
 
-v0.1, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
+v0.2, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
 
-Roadmap: `known_hosts` verification, WinRM, parallel verify steps, PostgreSQL store, run comparison, Prometheus assertions, signing, multi-user approvals, read-only web console.
+Next: PostgreSQL store, run comparison, Prometheus assertions, notification webhooks, signing, multi-user approvals, read-only web console.
 
 ## Build
 

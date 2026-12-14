@@ -104,7 +104,7 @@ Full reasoning lives in [Design notes](/en/design).
 | Decision | Why |
 |---|---|
 | No native Kubernetes executor | `local` + `kubectl` is enough; another executor means another RBAC surface and version matrix |
-| No connector ecosystem | connector count always grows faster than maintenance capacity; five primitives plus an escape hatch cover reality |
+| No connector ecosystem | connector count always grows faster than maintenance capacity; six primitives plus an escape hatch cover reality |
 | No web UI in v0.1 | five useful minutes in a terminal beat six months of console; history browsing is a v0.4 problem |
 | YAML, not a UI-owned definition | drills must be reviewed next to runbooks and Terraform; UI ownership breaks that workflow |
 | Hash chain, not signatures | detects accidental edits and casual tampering; signing needs a key-management decision that should not be rushed |

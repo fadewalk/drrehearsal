@@ -39,7 +39,7 @@ features:
 
 <div class="dr-strip">
   <a href="./getting-started"><strong>Five minutes to first run</strong><span>Download the binary, run the hello drill</span></a>
-  <a href="./transports"><strong>Connect your systems</strong><span>MySQL, Oracle, F5, Ceph, K8s mapped to five primitives</span></a>
+  <a href="./transports"><strong>Connect your systems</strong><span>MySQL, Oracle, F5, Ceph, K8s, AD mapped to six primitives</span></a>
   <a href="./evidence"><strong>Understand the evidence</strong><span>Auditors want records, not logs</span></a>
 </div>
 

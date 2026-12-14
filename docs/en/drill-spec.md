@@ -54,6 +54,9 @@ A map of logical name to endpoint. Steps reference targets by name. The
 | `password` | one of | password auth |
 | `privateKeyFile` | one of | path to a private key, `~` allowed |
 | `port` | no | default 22 |
+| `knownHostsFile` | no | host key database, defaults to `~/.ssh/known_hosts` |
+| `hostKeyFingerprint` | no | pin a `SHA256:…` fingerprint; wins over known_hosts |
+| `insecureSkipHostKey` | no | skip the check; only for hosts that are rebuilt hourly, and it is recorded in the evidence |
 
 ```yaml
 targets:
@@ -67,8 +70,26 @@ targets:
 The remote command runs through the login shell. Exit code, stdout and stderr
 are captured verbatim into the evidence record.
 
-> v0.1 limitation: host keys are not verified (`known_hosts` support lands in
-> v0.2). Use it in environments where you control the network path.
+Host keys are verified by default. An unknown host, or a known host presenting
+a different key, fails the connection: there is no trust-on-first-use. Skipping
+the check requires writing `insecureSkipHostKey: true` explicitly, and the fact
+is visible in the terminal, the evidence record and `plan --format json`.
+
+### executor: winrm
+
+Windows hosts are reached over WinRM, and `run` holds a PowerShell script.
+
+| Field | Required | Description |
+|---|---|---|
+| `host` `user` `password` | yes | shared with ssh |
+| `port` | no | 5985 for HTTP, 5986 when `https: true` |
+| `https` | no | use the TLS listener |
+| `insecureSkipTLSVerify` | no | accept a self-signed certificate; requires `https: true` |
+| `caCertFile` | no | pin a CA instead of turning verification off |
+
+The script is base64 UTF-16LE encoded and handed to PowerShell through
+`-EncodedCommand`, so quotes, newlines and non-ASCII text inside the YAML
+arrive byte for byte.
 
 ### executor: http
 
@@ -196,6 +217,23 @@ steps:
 | `rollback` | reserved for engine-generated undo steps | — |
 
 `preflight` steps declared under `spec.preflight` get the phase automatically.
+
+### retries and parallelism
+
+| Field | Type | Meaning |
+|---|---|---|
+| `idempotent` | bool | running this step twice leaves the same state as running it once |
+| `retries` | int | extra attempts after a failure; requires `idempotent: true` |
+| `retryDelay` | duration | pause between attempts, default 3s |
+| `parallel` | bool | may run alongside adjacent verify steps; verify phase only |
+
+- **Retries require an idempotent step.** Retrying a "demote the primary"
+  step would run the incident twice. `validate` rejects `retries` on a step
+  without `idempotent: true`.
+- **Only verify steps may be parallel.** Switch steps have an order because
+  one creates the precondition for the next; assertions are independent.
+- **Every attempt gets its own timeout.** `timeout: 30s` with `retries: 2`
+  means three tries of 30 seconds each, not 30 seconds total.
 
 ### risk and approval
 

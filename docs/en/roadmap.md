@@ -22,7 +22,7 @@
 | Core action | a real failover change | fault injection | replication + switchover |
 | Environments | VMs, databases, storage, network, K8s, humans | mostly Kubernetes | the vendor's replication stack |
 | Evidence | hash-chained, self-contained, offline-verifiable | experiment results | audit reports, vendor-defined format |
-| Integration | five primitives plus an escape hatch | CRDs and probes | vendor connectors |
+| Integration | six primitives plus an escape hatch | CRDs and probes | vendor connectors |
 | Deployment | one binary | operator plus CRDs | a platform |
 | Cost | free | free | six figures |
 | Lock-in | none | medium (K8s ecosystem) | high |
@@ -31,31 +31,32 @@ The three compose rather than compete:
 
 - use a chaos tool to find the weakness;
 - use drrehearsal to practise the recovery, measure RTO/RPO and file the evidence;
-- if a commercial replication stack is already running, drrehearsal can still drive its switchover API over `ssh` / `http`.
+- if a commercial replication stack is already running, drrehearsal can still drive its switchover API over `ssh` / `winrm` / `http`.
 
 ## Roadmap
 
 Versions follow [GitHub Releases](https://github.com/fadewalk/drrehearsal/releases).
 
-### v0.1 — usable (current)
+### v0.1 — usable
 
 - `drrehearsal.dev/v1alpha1` document model with strict parsing and variable expansion
 - Four phases: preflight / switch / verify / rollback
-- Five transports: ssh / http / sql / local / manual
+- Six transports: ssh / winrm / http / sql / local / manual
 - Ordered execution, per-step timeouts, approval gates, reverse rollback, Ctrl-C recovery
+- Retries and parallelism, both bounded by what is safe: only idempotent steps retry, only assertions run in parallel
 - Measured RTO, RPO extracted from replication state
 - Hash-chained evidence with `verify`
 - Terminal summary plus single-file HTML report
 - SQLite index, pure Go, no cgo
 - Six platform binaries: Linux / macOS / Windows × amd64 / arm64
 
-### v0.2 — close the access gaps
+### v0.2 — close the access gaps (current)
 
-- `known_hosts` verification (the most important known gap)
-- WinRM transport for Windows hosts
-- Per-step retry, restricted to idempotent steps
-- `--parallel` for independent verify steps
-- `plan --json` for pipeline policy checks
+- `known_hosts` verification: unknown hosts are refused, fingerprints can be pinned, opt-outs are recorded
+- `winrm` transport for Windows hosts, with PowerShell scripts passed through `-EncodedCommand`
+- Per-step retry, restricted to `idempotent: true` steps, each attempt with its own timeout
+- Parallel verify: adjacent `parallel: true` assertions run together, `--max-parallel` caps the width
+- `plan --format json` for pipeline policy checks, with every credential redacted
 
 ### v0.3 — team workflows
 
