@@ -245,9 +245,13 @@ unless `--yes` is passed. Use it on every step that removes capacity or
 redirects traffic.
 
 `requiredApprovals` asks for that many distinct names; the same person twice
-fails the step. Who signed and when lands in the evidence record under
-`meta.approval.N.by` / `.at`. See [signatures and approvals](/en/trust) for
-what the mechanism does and does not prove.
+fails the step. The sign-off can be typed at the terminal or arrive as an
+out-of-band ticket (`run --approval … --trust`), which prompts for nothing and
+only verifies signatures. `--yes` skips gates, and cannot be combined with
+`--approval`. Who signed, when, with which key and how (ticket or terminal)
+lands in the evidence record under `meta.approval.N.by` / `.at` / `.key` / `.via`.
+See [signatures and approvals](/en/trust) for what the mechanism does and does
+not prove.
 
 ### expect
 

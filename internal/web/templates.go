@@ -93,6 +93,7 @@ a{color:inherit}
 .bar nav{display:flex;gap:18px;font-size:14px}
 .bar nav a{text-decoration:none;color:var(--muted)}
 .bar nav a:hover{color:var(--ink)}
+.bar .who{color:var(--accent);font-size:12.5px;letter-spacing:.03em}
 main{max-width:1040px;margin:0 auto;padding:34px 28px 70px}
 h1{font-size:26px;letter-spacing:-.02em;margin:0 0 6px;font-weight:650}
 h2{font-size:16px;margin:34px 0 10px;font-weight:600}
@@ -142,7 +143,7 @@ footer{max-width:1040px;margin:0 auto;padding:0 28px 40px;color:var(--muted);fon
 <body>
 <header class="bar">
   <a class="brand" href="/"><b>●</b> drrehearsal <span>console</span></a>
-  <nav><a href="/">Runs</a><a href="/compare">Compare</a></nav>
+  <nav><a href="/">Runs</a><a href="/compare">Compare</a>{{if and .Role (ne .Role "open")}}<span class="who">{{.Role}}</span><a href="/logout">Sign out</a>{{end}}</nav>
 </header>
 <main>{{template "content" .}}</main>
 <footer>Read-only. Evidence and signatures are served as they were written.</footer>
@@ -193,7 +194,7 @@ const pageRun = `{{define "content"}}
 
 <h2>Steps</h2>
 <table>
-<thead><tr><th>Step</th><th>Phase</th><th>Target</th><th>Status</th><th>Time</th><th>Evidence</th></tr></thead>
+<thead><tr><th>Step</th><th>Phase</th><th>Target</th><th>Status</th><th>Approvals</th><th>Time</th><th>Evidence</th></tr></thead>
 <tbody>
 {{range .Steps}}
 <tr>
@@ -201,6 +202,7 @@ const pageRun = `{{define "content"}}
  <td class="mono">{{phase .Phase}}</td>
  <td class="mono">{{.Target}}</td>
  <td><span class="st {{statusClass .Status}}">{{.Status}}</span></td>
+ <td class="small">{{with index $.Approvals .StepID}}{{range .}}<div>{{.By}}{{if .Key}} <span class="mono" style="color:var(--muted)">{{short .Key}}</span>{{end}}</div>{{end}}{{else}}-{{end}}</td>
  <td class="mono">{{durMs .DurationMs}}</td>
  <td class="mono">{{if .EvidencePath}}<a href="/runs/{{$.Run.ID}}/evidence/{{base .EvidencePath}}">record</a>{{else}}-{{end}}</td>
 </tr>

@@ -29,7 +29,7 @@ A `run` goes through:
 1. **Load and validate**: strict YAML parsing, `${VAR}` expansion, target references, phase legality, rollback strategy.
 2. **Create the run directory**: `<evidence-dir>/<run-id>/`, open the SQLite index.
 3. **preflight**: executed in order. Any failure aborts immediately with status `ABORTED` and no rollback, because nothing changed.
-4. **switch / verify**: executed in document order. Each step checks `approval`, runs under `timeout`, evaluates assertions, and appends a JSON record.
+4. **switch / verify**: executed in document order. Each step checks `approval`: with `--approval`, tickets are the only source: each is verified against the drill's SHA-256 and the trust list, and a missing one fails the run before any step starts rather than falling back to the terminal. Then the step runs under `timeout`, evaluates assertions, and appends a JSON record.
 5. **Failure handling**: on error or `SIGINT`, unwind — reverse order, only steps actually attempted, no approval prompts, on a fresh context.
 6. **Wrap up**: compute RTO, extract RPO, write the index, deliver notifications, print the summary, return the exit code.
 7. **Afterwards**: `sign` stamps the chain head, `export` packs the report, records, public key and verify script into one file. Both work on the evidence directory and never touch a target.
@@ -51,15 +51,16 @@ internal/executor        ssh / http / sql / local / manual plus a static registr
 internal/assert          assertion evaluation: equals / contains / regex / jsonPath / status
 internal/evidence        record writer, hash-chain verification, chain head summary
 internal/signature       detached Ed25519 signing and verification
+internal/approval        out-of-band approvals: tickets, approver signatures, trust list, one-time take
 internal/bundle          compliance zip: manifest + SHA256SUMS + verify.sh
 internal/store           SQLite / PostgreSQL index
 internal/prom            Prometheus querying: one sample, not a PromQL engine
 internal/diff            two runs compared by step id
-internal/web             read-only console (html/template, no frontend build)
+internal/web             read-only console (html/template, no frontend build; viewer/auditor + audit log)
 internal/report          terminal summary and single-file HTML
 internal/text            display-width padding so CJK tables line up
 internal/cli             cobra commands: validate / plan / run / list / report / verify /
-                         diff / keygen / sign / export / serve / executors / version
+                         diff / keygen / sign / approve / export / serve / executors / version
 ```
 
 Dependencies point one way: `cli → engine → executor/assert/evidence/store`, with `report` depending only on `text`. `executor` does not know `engine` exists.
@@ -116,4 +117,6 @@ Full reasoning lives in [Design notes](/en/design).
 | Read-only web UI, never a write UI | the console is for people who did not run the drill; anything that changes state belongs in the terminal, where evidence is written |
 | YAML, not a UI-owned definition | drills must be reviewed next to runbooks and Terraform; UI ownership breaks that workflow |
 | Hash chain plus optional signature | the chain catches edits, the signature catches truncation and says who. Signing stays opt-in because key management is a decision, not a default |
+| Tickets, not a built-in approval service | a ticket plus a trust list gives real separation of duties on an air-gapped network, with no identity provider. OIDC/OTP becomes an optional backend in v0.6, never a default dependency |
+| The trust list is a file, not a database | who may approve is a change-management fact that belongs to the organisation's existing system; the tool verifies signatures, it does not issue identities. The file has to live where the operator cannot edit it, and the docs say so |
 | No branching or loops | sequence plus gates already expresses a real switchover; DAGs are a different product |

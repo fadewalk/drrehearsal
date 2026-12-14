@@ -49,7 +49,7 @@ Why each field is there:
 | `startedAt` / `durationNs` | the real timeline, and the raw material for RTO |
 | `previousHash` / `hash` | the chain |
 
-There is no "operator" field. v0.1 is a single-machine CLI; the human is recorded in shell history, in the CI trigger, in the change ticket. Signing (`drrehearsal sign`, cosign-compatible) lands in v0.4.
+There is no "operator" field. The human is recorded in shell history, in the CI trigger, in the change ticket; approval gates add `meta.approval.N.by`. v0.4 added detached Ed25519 signing (`drrehearsal sign`, verifiable with `openssl`, not a cosign-compatible format), and v0.5 added out-of-band approval tickets.
 
 ## How the chain is computed
 
@@ -109,8 +109,8 @@ That last sentence is the point: **every number traces back to raw output**. Log
 
 What it deliberately does not do:
 
-- **It is not tamper-proof.** Anyone with root can recompute the entire chain. The hash chain catches mistakes, omissions and after-the-fact polish. Real tamper resistance needs signatures and external timestamps — v0.4.
-- **It does not prove identity.** Who ran it lives in CI records and the change ticket.
+- **The chain alone is not proof against a deliberate rewrite.** Anyone with root can recompute it. A signature catches truncation and a swapped head, and cannot be forged without the private key; external timestamping is still missing, so the signing time is the local clock's claim.
+- **It does not prove the operator's identity.** A signature proves who holds a key, not which human they are. Out-of-band approvals bind a name to a key fingerprint, but which person holds that key is the change board's registration.
 - **It does not replace monitoring.** It proves the switch executed and verified; it does not prove the business stayed healthy for the next 24 hours.
 - **It does not upload anything.** Evidence stays in the directory you chose; archiving is your policy.
 

@@ -43,7 +43,7 @@ internal drill platform I have seen turned into an unmaintainable monster, and
 why most of them never leave the company that built them.
 
 The insight that makes a small tool viable is this: **almost every system in a
-datacenter is reachable through one of five transports.**
+datacenter is reachable through one of six transports.**
 
 | Transport | Covers |
 |---|---|
@@ -246,6 +246,7 @@ when multiple people need to browse history together, and not before.
   `--parallel` for independent verify steps
 - v0.3 — Postgres store, run comparison (`drrehearsal diff <a> <b>`), Prometheus
   metric assertions, notification webhooks
-- v0.4 — signing (`drrehearsal sign`, cosign-compatible), multi-user approval
-  records, read-only web console for history
+- v0.4 — done: detached Ed25519 signing, multi-person approval records,
+  read-only web console, compliance bundle
+- v0.5 — done: out-of-band signed approval tickets, console roles and audit log
 - v1.0 — stable document API, plugin SDK for out-of-tree transports

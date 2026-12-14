@@ -5,35 +5,60 @@ The CLI is for the people who run drills. The console and the bundle are for the
 ## Read-only console
 
 ```bash
+# Local: no auth, loopback only
 drrehearsal serve
 # console  http://127.0.0.1:8088  (sqlite index, /Users/me/.drrehearsal/evidence)
-# read-only; Ctrl-C to stop
+# auth     open, loopback only
+
+# Team: two roles, one token each. Keep them in a 0600 file, not in argv -
+# arguments are visible in ps to every local user.
+printf 'viewer %s\nauditor %s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" \
+  > ~/.drrehearsal/console-tokens && chmod 600 ~/.drrehearsal/console-tokens
+drrehearsal serve --tokens-file ~/.drrehearsal/console-tokens
+# auth     1 viewer, 1 auditor token(s)
+# audit    ~/.drrehearsal/console-audit.jsonl
 ```
 
 It listens on localhost by default. The index comes from the same `--store` the CLI uses, so pointing it at PostgreSQL gives the team's shared history without a second copy of the data.
 
-The pages are few, and all of them read:
+Every page reads, but **what you may read depends on the role**:
 
-| Path | Content |
-| --- | --- |
-| `/` | recent runs with status, RTO and passing steps |
-| `/runs/<run-id>` | one run: metrics, per-step timing, evidence links |
-| `/runs/<run-id>/report` | the single-file HTML report, same renderer as `report --html` |
-| `/runs/<run-id>/verify` | re-hashes the chain in front of you, shows the signature if any |
-| `/runs/<run-id>/evidence/<file>` | the record as written (`*.json` / signature files) |
-| `/compare?a=<run>&b=<run>` | step-by-step comparison of two runs |
-| `/healthz` | liveness |
+| Path | Content | viewer | auditor |
+| --- | --- | --- | --- |
+| `/` | recent runs with status, RTO and passing steps | yes | yes |
+| `/runs/<run-id>` | one run: metrics, per-step timing, approvers, evidence links | yes | yes |
+| `/runs/<run-id>/report` | the single-file HTML report, same renderer as `report --html` | yes | yes |
+| `/runs/<run-id>/verify` | re-hashes the chain in front of you, shows the signature if any | no | yes |
+| `/runs/<run-id>/evidence/<file>` | the record as written (`*.json` / signature files) | no | yes |
+| `/compare?a=<run>&b=<run>` | step-by-step comparison of two runs | yes | yes |
+| `/logout` | clears the session cookie | yes | yes |
+| `/healthz` | liveness, no token needed | yes | yes |
 
-![A run in the console](/screenshots/console.png)
+![A run in the console: approvers come from the evidence](/screenshots/console.png)
 
-Read-only is the design, not an unfinished feature: anything that changes state belongs in the terminal, because that is where the evidence is written. No button in the console starts, approves or rolls back a drill, and POST gets a 405.
+Read-only is the design, not an unfinished feature: anything that changes state belongs in the terminal, because that is where the evidence is written. No button in the console starts, approves or rolls back a drill, and POST gets a 405. Out-of-band approvers, key fingerprints and the `via` field are read from the evidence `meta` and shown in the step table, so losing the index does not lose them.
+
+The signature page puts the chain check and the signature on one screen, auditor only:
+
+![Chain and signature](/screenshots/console-verify.png)
 
 The comparison page embeds the exact output of `drrehearsal diff`, which makes it something you can send as a link:
 
 ![Comparing two runs](/screenshots/console-compare.png)
 
-::: warning No login means no public exposure
-The console has no authentication and assumes you are on the machine or inside the network. To reach it remotely, bind a Tailscale/WireGuard address or put an authenticating proxy in front. `--addr 0.0.0.0:8088` on the public internet publishes the evidence directory.
+## Authentication, roles and the access log
+
+- **Without tokens, only loopback is accepted.** `--addr 0.0.0.0:8088` exits with an error instead of quietly publishing the evidence directory to the LAN.
+- **Tokens are issued per role.** `viewer` reads runs, reports and diffs; `auditor` additionally reads chain checks and raw records. A token must be at least 16 characters, and the same token cannot carry two roles. Prefer `--tokens-file` (one `role token` line, file mode 0600) over `--token`, because argv is visible in `ps`; keep `--token` for a quick local test.
+- **One exchange, then no token in the URL.** Opening `/?token=…` sets an `HttpOnly`, `SameSite=Strict` session cookie, removes `token` from the URL and redirects. After that the token does not appear in the address bar, a screenshot or a `Referer`.
+- **Every request is audited.** With `--audit`, or the default `~/.drrehearsal/console-audit.jsonl`, one JSON line per request carries time, role, method, path, remote address and status. 401 and 403 are recorded too:
+
+```json
+{"time":"2026-12-14T08:32:39Z","role":"viewer","method":"GET","path":"/runs/20261214-162120-c961/verify","remote":"127.0.0.1:58383","status":403}
+```
+
+::: warning A token is a bearer secret, and the console speaks plain HTTP
+Whoever reads the token can read with that role. For remote access put a TLS proxy in front, or bind Tailscale/WireGuard; do not paste tokenized links into a public ticket or a screenshot.
 :::
 
 ## Compliance bundles

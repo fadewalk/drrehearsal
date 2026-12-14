@@ -136,3 +136,92 @@ func TestEvidencePathTraversalFails(t *testing.T) {
 		t.Fatalf("record: %d", resp.StatusCode)
 	}
 }
+
+func authFixture(t *testing.T) (*Server, string) {
+	t.Helper()
+	s, _ := fixture(t)
+	s.Tokens = map[string]string{
+		"viewer-token-0123456":  "viewer",
+		"auditor-token-0123456": "auditor",
+	}
+	audit := filepath.Join(t.TempDir(), "audit.jsonl")
+	s.AuditPath = audit
+	return s, audit
+}
+
+func getAs(t *testing.T, s *Server, path, token string) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	return rec.Result(), rec.Body.String()
+}
+
+func TestAuthRolesAndAudit(t *testing.T) {
+	s, audit := authFixture(t)
+
+	resp, _ := getAs(t, s, "/", "")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", resp.StatusCode)
+	}
+	resp, body := getAs(t, s, "/", "viewer-token-0123456")
+	if resp.StatusCode != 200 || !strings.Contains(body, "viewer") {
+		t.Fatalf("viewer index: %d, role shown %v", resp.StatusCode, strings.Contains(body, "viewer"))
+	}
+	resp, _ = getAs(t, s, "/runs/20261214-120000-abcd/verify", "viewer-token-0123456")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("viewer verify: %d", resp.StatusCode)
+	}
+	resp, _ = getAs(t, s, "/runs/20261214-120000-abcd/verify", "auditor-token-0123456")
+	if resp.StatusCode != 200 {
+		t.Fatalf("auditor verify: %d", resp.StatusCode)
+	}
+	resp, _ = getAs(t, s, "/runs/20261214-120000-abcd/report", "viewer-token-0123456")
+	if resp.StatusCode != 200 {
+		t.Fatalf("viewer report: %d", resp.StatusCode)
+	}
+
+	raw, err := os.ReadFile(audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("audit lines = %d: %s", len(lines), raw)
+	}
+	if !strings.Contains(string(raw), `"status":401`) || !strings.Contains(string(raw), `"status":403`) {
+		t.Fatalf("audit does not record denials: %s", raw)
+	}
+}
+
+func TestQueryTokenBecomesCookieAndLeavesURL(t *testing.T) {
+	s, _ := authFixture(t)
+	path := "/?token=viewer-token-0123456&limit=10"
+	req, _ := http.NewRequest(http.MethodGet, path, nil)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	res := rec.Result()
+	if res.StatusCode != http.StatusFound {
+		t.Fatalf("query token: %d", res.StatusCode)
+	}
+	if loc := res.Header.Get("Location"); loc != "/?limit=10" {
+		t.Fatalf("location = %q", loc)
+	}
+	cookie := res.Cookies()[0]
+	if cookie.Name != "dr_session" || !cookie.HttpOnly {
+		t.Fatalf("cookie = %+v", cookie)
+	}
+	req, _ = http.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("cookie session: %d", rec.Code)
+	}
+}

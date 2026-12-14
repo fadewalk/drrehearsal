@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/fadewalk/drrehearsal/internal/engine"
 	"github.com/fadewalk/drrehearsal/internal/spec"
@@ -19,7 +20,7 @@ var stdin = bufio.NewReader(os.Stdin)
 // --approver become defaults, so a team can rehearse the flow once and then
 // run it with the same identities.
 func terminalApprover(names []string) engine.Approver {
-	return func(s spec.Step, index, total int) (string, bool, error) {
+	return func(s spec.Step, index, total int) (engine.Approval, bool, error) {
 		label := s.Name
 		if s.ID != "" {
 			label = s.ID + ": " + s.Name
@@ -35,7 +36,7 @@ func terminalApprover(names []string) engine.Approver {
 		}
 		line, err := promptLine(question)
 		if err != nil {
-			return "", false, err
+			return engine.Approval{}, false, err
 		}
 		name := strings.TrimSpace(line)
 		if name == "" {
@@ -47,9 +48,9 @@ func terminalApprover(names []string) engine.Approver {
 
 		ok, err := promptYes(fmt.Sprintf("%s approves %s?", name, label))
 		if err != nil {
-			return "", false, err
+			return engine.Approval{}, false, err
 		}
-		return name, ok, nil
+		return engine.Approval{By: name, At: time.Now(), Via: "terminal"}, ok, nil
 	}
 }
 

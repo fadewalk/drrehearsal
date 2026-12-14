@@ -1,8 +1,15 @@
 # Two people, two names, one change.
 #
 # This is the shape of a production change window: the person who proposes the
-# switch is not the person who approves it, and the record says both. Run it
-# interactively; the tool asks for a name at each gate.
+# switch is not the person who approves it, and the record says both.
+#
+# Two ways to collect the two sign-offs:
+#   interactive:  drrehearsal run examples/07-two-person-approval.yaml
+#   out of band:  drrehearsal approve request ... --step promote-standby
+#                 drrehearsal approve sign ticket.json --key alice.key --name alice
+#                 drrehearsal run examples/07-two-person-approval.yaml \
+#                   --approval alice.json --approval bob.json --trust approvers.txt
+# See docs/trust.md for the signature and trust-list rules.
 #
 apiVersion: drrehearsal.dev/v1alpha1
 kind: Drill

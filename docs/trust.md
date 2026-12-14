@@ -135,9 +135,96 @@ error  approval 2/2: "alice" already approved this step; approvers must be disti
 
 `--approver alice,bob` 可以把名字预填进去，减少现场打字；`--yes` 会跳过所有审批门（CI 和 dry-run 用），跳过的门在证据里没有 `approvals` 字段，事后看得出来。
 
-::: warning 它防什么，不防什么
-同一台终端上，一个人完全可以输入两个名字。这个机制防的是**误操作**和**一个人独自决定生产变更**，不是合谋。真正的职责分离需要带外身份（审批系统、OTP、SSO），那属于 v0.5 的审批服务，不是命令行能做实的。
+::: warning 终端上的名字只是便利
+同一台终端上，一个人完全可以输入两个名字。终端签字防的是**误操作**和**一个人顺手把生产变更点了**，不是合谋。要防合谋，得让签字发生在另一个人的机器上——这就是下一节。
 :::
+
+## 带外审批：票据、签名、信任清单
+
+v0.5 把签字搬出了运行机。流程分四步，每一步都留下可以独立检查的东西：
+
+```bash
+# 1. 申请人给一个闸门开票据（不需要私钥）
+drrehearsal approve request examples/07-two-person-approval.yaml \
+  --step promote-standby --by 文总 --out ticket.json
+
+# 2. 每位审批人在自己的机器上签同一张票据
+drrehearsal approve sign ticket.json --key ~/.drrehearsal/alice.key \
+  --name alice --out alice.json
+drrehearsal approve sign ticket.json --key ~/.drrehearsal/bob.key \
+  --name bob --out bob.json
+
+# 3. 变更委员会把姓名和公钥指纹登记进信任清单（这一步不在运行机上）
+#    alice 9c32d45fe808e0a5
+#    bob   5eaed20836f69457
+
+# 4. 运行机只验签，不弹提示
+drrehearsal run examples/07-two-person-approval.yaml \
+  --approval alice.json --approval bob.json --trust approvers.txt
+```
+
+票据长这样，没有秘密，可以走聊天工具或工单：
+
+```json
+{
+  "version": "drrehearsal.dev/approval-ticket/v1",
+  "drill": "two-person-rule",
+  "specDigest": "5249f5bed146…（整份 YAML 的 SHA-256）",
+  "step": "promote-standby",
+  "stepName": "提升备节点",
+  "requestedBy": "文总",
+  "requestedAt": "2026-12-14T08:21:12Z",
+  "expiresAt": "2026-12-15T08:21:12Z",
+  "nonce": "…"
+}
+```
+
+审批文件是 `票据 + 审批人 + 时间 + 公钥 + Ed25519 签名`。运行前 `LoadSet` 逐项检查：签名、票据版本、**剧本文件的 SHA-256**、过期时间、姓名是否在信任清单、指纹是否匹配、同一步骤是否重复签名。任何一项不对，整次运行在开跑前就停：
+
+```text
+error: alice.json: key 9c32d45fe808e0a5 does not match the fingerprint registered for "alice" (0000000000000000)
+error: alice.json: approval: ticket is for drill 5249f5bed146…, not the file being run
+error: signed approvals do not cover this drill: promote-standby needs 2, has 1
+```
+
+签字进证据时多两个字段：
+
+```json
+{
+  "approvals": "2",
+  "approval.1.by": "alice",
+  "approval.1.at": "2026-12-14T08:21:16Z",
+  "approval.1.key": "9c32d45fe808e0a5",
+  "approval.1.via": "ticket",
+  "approval.2.by": "bob",
+  "approval.2.key": "5eaed20836f69457",
+  "approval.2.via": "ticket"
+}
+```
+
+`approve verify` 可以在开跑前单独检查一遍；不通过就不必占变更窗口：
+
+```bash
+drrehearsal approve verify --drill examples/07-two-person-approval.yaml \
+  --trust approvers.txt alice.json bob.json
+# ok  promote-standby  2/2  alice, bob
+```
+
+### 它证明了什么
+
+- 签名由某把具体私钥做出，覆盖这张票据的全部字段
+- 票据绑定的是一份**逐字节相同**的剧本文件；改一个注释都会让票据失效
+- 签字发生在过期时间之前
+- 这把钥匙的指纹，被信任清单映射到这个名字
+
+### 它证明不了什么
+
+- **信任清单本身谁改得动。** 如果运行者能编辑 `approvers.txt`，他就能把自己的钥匙登记成任何人。清单必须由运行者之外的人维护，或者以只读方式下发；工具无法替你判断一个本地文件的写入权限归谁。
+- **姓名背后的真人。** 清单是"姓名 → 指纹"的映射，不是 SSO 身份。指纹对应的是哪个人，是变更委员会登记时的责任。
+- **票据不是一次性的。** 票据在有效期内可以给同一份剧本的多次运行使用（工具不维护全局使用登记）。要一次一票，就缩短 TTL，或把票据当作一次变更窗口的授权，而不是一次执行的授权。
+- **离线机器的时钟。** 过期判断用运行机的本地时间；时钟不准，有效期就不准。
+
+`--yes` 与 `--approval` 互斥：自动通过意味着跳过闸门，不能和"我带了签名"一起用。带外审批没有引入 OIDC / OTP 服务；那需要身份提供方和网络，属于 v0.6 的可选审批服务。现在这版能在气隙环境里工作：票据和签名文件都是普通 JSON，U 盘拷过去也能验。
 
 ## 一次演练的完整动作
 

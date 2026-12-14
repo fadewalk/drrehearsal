@@ -7,6 +7,9 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fadewalk/drrehearsal/internal/diff"
@@ -28,6 +32,25 @@ type Server struct {
 	Store        *store.Store
 	EvidenceRoot string
 	Version      string
+	// Tokens maps a bearer token to a role: "viewer" sees runs, reports and
+	// diffs; "auditor" also sees chain checks and raw evidence. Empty means
+	// open mode, which is only allowed on loopback by the CLI.
+	Tokens map[string]string
+	// AuditPath receives one JSON line per request when authentication is on.
+	AuditPath string
+
+	auditMu sync.Mutex
+}
+
+type ctxKey int
+
+const roleKey ctxKey = iota
+
+func roleOf(r *http.Request) string {
+	if v, ok := r.Context().Value(roleKey).(string); ok {
+		return v
+	}
+	return ""
 }
 
 var (
@@ -49,7 +72,9 @@ func (s *Server) Handler() http.Handler {
 	return s.guard(mux)
 }
 
-// guard rejects writes and sets the headers every page wants.
+// guard rejects writes, authenticates readers, enforces the role split and
+// writes an audit line. Read-only stays the rule: the only state it changes is
+// a session cookie.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -57,10 +82,147 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			http.Error(w, "this console is read-only", http.StatusMethodNotAllowed)
 			return
 		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "no-store")
-		next.ServeHTTP(w, r)
+		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
+		role := "open"
+		defer func() {
+			if s.AuditPath != "" && r.URL.Path != "/healthz" {
+				s.audit(role, r, rec.status)
+			}
+		}()
+
+		if r.URL.Path == "/healthz" {
+			next.ServeHTTP(rec, r)
+			return
+		}
+		if r.URL.Path == "/logout" {
+			http.SetCookie(rec, &http.Cookie{Name: "dr_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.Redirect(rec, r, "/", http.StatusFound)
+			return
+		}
+
+		var ok bool
+		role, ok = s.authenticate(rec, r)
+		if !ok {
+			if rec.status == 0 || rec.status == http.StatusOK {
+				rec.status = http.StatusUnauthorized
+			}
+			return
+		}
+		if !allowed(role, r.URL.Path) {
+			http.Error(rec, "this page needs the auditor role", http.StatusForbidden)
+			rec.status = http.StatusForbidden
+			return
+		}
+
+		rec.Header().Set("X-Content-Type-Options", "nosniff")
+		rec.Header().Set("Cache-Control", "no-store")
+		rec.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), roleKey, role)))
 	})
+}
+
+// authenticate accepts a bearer token, a session cookie or ?token= once.
+// A query token is exchanged for a cookie and removed from the URL, so it
+// stops appearing in screenshots and shell history after the first click.
+func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if len(s.Tokens) == 0 {
+		return "open", true
+	}
+	presented := ""
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		presented = strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	} else if c, err := r.Cookie("dr_session"); err == nil {
+		presented = c.Value
+	} else if q := r.URL.Query().Get("token"); q != "" {
+		presented = q
+	}
+	role, ok := s.roleFor(presented)
+	if !ok {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="drrehearsal console"`)
+		http.Error(w, "console requires a token: open /?token=… once, or send Authorization: Bearer …", http.StatusUnauthorized)
+		return "", false
+	}
+	if q := r.URL.Query().Get("token"); q != "" {
+		http.SetCookie(w, &http.Cookie{
+			Name: "dr_session", Value: presented, Path: "/",
+			MaxAge: 12 * 3600, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		})
+		u := *r.URL
+		query := u.Query()
+		query.Del("token")
+		u.RawQuery = query.Encode()
+		http.Redirect(w, r, u.String(), http.StatusFound)
+		return "", false
+	}
+	return role, true
+}
+
+func (s *Server) roleFor(token string) (string, bool) {
+	if token == "" {
+		return "", false
+	}
+	for want, role := range s.Tokens {
+		if subtle.ConstantTimeCompare([]byte(want), []byte(token)) == 1 {
+			return role, true
+		}
+	}
+	return "", false
+}
+
+// allowed is the whole RBAC model: everyone authenticated can read runs,
+// reports and diffs; chain checks and raw evidence need the auditor role.
+func allowed(role, path string) bool {
+	if role == "open" || role == "auditor" {
+		return true
+	}
+	if role != "viewer" {
+		return false
+	}
+	if strings.HasPrefix(path, "/runs/") &&
+		(strings.HasSuffix(path, "/verify") || strings.Contains(path, "/evidence/")) {
+		return false
+	}
+	return true
+}
+
+func (s *Server) audit(role string, r *http.Request, status int) {
+	line, err := json.Marshal(struct {
+		Time   string `json:"time"`
+		Role   string `json:"role"`
+		Method string `json:"method"`
+		Path   string `json:"path"`
+		Remote string `json:"remote"`
+		Status int    `json:"status"`
+	}{
+		Time:   time.Now().UTC().Format(time.RFC3339),
+		Role:   role,
+		Method: r.Method,
+		Path:   r.URL.Path,
+		Remote: r.RemoteAddr,
+		Status: status,
+	})
+	if err != nil {
+		return
+	}
+	s.auditMu.Lock()
+	defer s.auditMu.Unlock()
+	f, err := os.OpenFile(s.AuditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(line, '\n'))
+}
+
+// recorder remembers the status a handler wrote, for the audit line.
+type recorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *recorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
 }
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +244,8 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	data := struct {
 		Runs    []store.Run
 		Version string
-	}{runs, s.Version}
+		Role    string
+	}{runs, s.Version, roleOf(r)}
 	s.render(w, "index", data)
 }
 
@@ -96,7 +259,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 	id := parts[0]
 
 	if len(parts) == 1 || (len(parts) == 2 && parts[1] == "") {
-		s.runPage(w, id)
+		s.runPage(w, r, id)
 		return
 	}
 
@@ -104,7 +267,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 	case "report":
 		s.runReport(w, id)
 	case "verify":
-		s.runVerify(w, id)
+		s.runVerify(w, r, id)
 	case "evidence":
 		if len(parts) != 3 {
 			http.NotFound(w, r)
@@ -116,11 +279,19 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type approvalRow struct {
+	By  string
+	Key string
+	Via string
+}
+
 type runView struct {
-	Run     store.Run
-	Steps   []store.Step
-	Version string
-	Elapsed string
+	Run       store.Run
+	Steps     []store.Step
+	Approvals map[string][]approvalRow
+	Version   string
+	Elapsed   string
+	Role      string
 }
 
 func (s *Server) load(id string) (runView, error) {
@@ -139,12 +310,14 @@ func (s *Server) load(id string) (runView, error) {
 	return runView{Run: run, Steps: steps, Version: s.Version, Elapsed: elapsed}, nil
 }
 
-func (s *Server) runPage(w http.ResponseWriter, id string) {
+func (s *Server) runPage(w http.ResponseWriter, r *http.Request, id string) {
 	v, err := s.load(id)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("run %s not found", id), http.StatusNotFound)
 		return
 	}
+	v.Role = roleOf(r)
+	v.Approvals = s.approvalRows(v.Steps)
 	s.render(w, "run", v)
 }
 
@@ -165,6 +338,34 @@ func (s *Server) runReport(w http.ResponseWriter, id string) {
 	}
 }
 
+// approvalRows reads the meta of each step's evidence record. Approvals are
+// part of the evidence, not the index, so the index cannot lose them.
+func (s *Server) approvalRows(steps []store.Step) map[string][]approvalRow {
+	out := map[string][]approvalRow{}
+	for _, st := range steps {
+		if st.EvidencePath == "" {
+			continue
+		}
+		raw, err := os.ReadFile(st.EvidencePath)
+		if err != nil {
+			continue
+		}
+		var rec evidence.Record
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			continue
+		}
+		n, _ := strconv.Atoi(rec.Meta["approvals"])
+		for i := 1; i <= n; i++ {
+			out[st.StepID] = append(out[st.StepID], approvalRow{
+				By:  rec.Meta[fmt.Sprintf("approval.%d.by", i)],
+				Key: rec.Meta[fmt.Sprintf("approval.%d.key", i)],
+				Via: rec.Meta[fmt.Sprintf("approval.%d.via", i)],
+			})
+		}
+	}
+	return out
+}
+
 type verifyView struct {
 	RunID      string
 	ChainOK    bool
@@ -173,10 +374,11 @@ type verifyView struct {
 	SelfOK     bool
 	SigError   string
 	Version    string
+	Role       string
 }
 
-func (s *Server) runVerify(w http.ResponseWriter, id string) {
-	v := verifyView{RunID: id, Version: s.Version}
+func (s *Server) runVerify(w http.ResponseWriter, r *http.Request, id string) {
+	v := verifyView{RunID: id, Version: s.Version, Role: roleOf(r)}
 	dir := filepath.Join(s.EvidenceRoot, id)
 	if err := evidence.Verify(dir); err != nil {
 		v.ChainError = err.Error()
@@ -221,6 +423,7 @@ type compareView struct {
 	Diff    string
 	Err     string
 	Version string
+	Role    string
 }
 
 func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
@@ -229,7 +432,7 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	v := compareView{Runs: runs, Version: s.Version}
+	v := compareView{Runs: runs, Version: s.Version, Role: roleOf(r)}
 	q := r.URL.Query()
 	v.A, v.B = q.Get("a"), q.Get("b")
 	if v.A != "" && v.B != "" {

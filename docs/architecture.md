@@ -29,7 +29,7 @@
 1. **加载与校验**：严格解析 YAML，展开 `${VAR}`，检查 target 引用、阶段合法性、rollback 策略。
 2. **建 run 目录**：`<evidence-dir>/<run-id>/`，写入链头，打开 SQLite 索引。
 3. **preflight**：按顺序执行。任一失败立即中止，状态 `ABORTED`，不回滚（因为什么都没改）。
-4. **switch / verify**：按书写顺序执行。每步开始前检查 `approval`，执行时套 `timeout`，结束后跑断言，并把 JSON 落盘。
+4. **switch / verify**：按书写顺序执行。每步开始前检查 `approval`：传了 `--approval` 就只认票据：验签、比对剧本 SHA-256 和信任清单，缺票直接报错且不开始任何步骤，不会退回去问终端；执行时套 `timeout`，结束后跑断言，并把 JSON 落盘。
 5. **失败处理**：任一步失败或收到 `SIGINT`，进入回滚——逆序、只针对"实际尝试过"的步骤、不询问审批、使用独立 context。
 6. **收尾**：计算 RTO，提取 RPO，写索引，投递通知，打印摘要，返回退出码。
 7. **之后**：`sign` 给链头盖章，`export` 把报告、记录、公钥和校验脚本打成一个包。两步都在证据目录上工作，不碰目标系统。
@@ -51,15 +51,16 @@ internal/executor        传输原语：ssh / http / sql / local / manual + 注�
 internal/assert          断言求值：equals / contains / regex / jsonPath / status
 internal/evidence        证据写入、哈希链校验、链头摘要
 internal/signature       Ed25519 分离签名与校验
+internal/approval        带外审批：票据、审批签名、信任清单、一次性取用
 internal/bundle          合规导出包（zip + manifest + SHA256SUMS + verify.sh）
 internal/store           SQLite / PostgreSQL 索引
 internal/prom            Prometheus 查询（只取一个样本，不做 PromQL 引擎）
 internal/diff            两次演练按 step id 对比
-internal/web             只读控制台（html/template，无前端构建）
+internal/web             只读控制台（html/template，无前端构建；viewer/auditor + 审计日志）
 internal/report          终端摘要与单文件 HTML 渲染
 internal/text            按显示宽度对齐（中文占两格，避免表格错位）
 internal/cli             cobra 命令：validate / plan / run / list / report / verify /
-                         diff / keygen / sign / export / serve / executors / version
+                         diff / keygen / sign / approve / export / serve / executors / version
 ```
 
 依赖方向是单向的：`cli → engine → executor/assert/evidence/store`，`report` 只依赖 `text`。`executor` 不知道 `engine` 存在。
@@ -118,4 +119,6 @@ steps(run_id, step_id, phase, target, status, duration_ms, exit_code, error, evi
 | v0.1 不做 Web UI | 终端五分钟能用，比六个月做出一个控制台更有价值；历史浏览排到 v0.4 |
 | YAML 而不是 UI 定义 | 演练要和 runbook、Terraform 一起评审，UI 拥有定义权会破坏这个流程 |
 | 哈希链 + 可选签名 | 链负责"记录有没有被改"，签名负责"这是不是跑完的那一份"（截断）。签名默认不开，因为密钥管理是个决定，不该由工具替你做 |
+| 审批用票据，而不是内置审批服务 | 票据 + 信任清单能在气隙环境里做完职责分离，不需要网络和身份提供方；OIDC / OTP 服务放到 v0.6，作为一个可选后端，而不是默认依赖 |
+| 信任清单是文件，不是数据库 | 「谁有权批」属于变更流程，属于组织的既有系统；工具只负责验签，不负责发身份。清单必须放在运行者改不到的地方，这一点文档里说清楚 |
 | 不做分支和循环 | 顺序 + 闸门已经能表达真实切换流程；DAG 是另一个产品 |

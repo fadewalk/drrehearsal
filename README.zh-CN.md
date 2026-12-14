@@ -52,7 +52,7 @@ drrehearsal 补的就是这一层：
 - **两次演练可以对比。** 笔记本上一个 SQLite 文件，团队用 PostgreSQL。`drrehearsal diff` 按步骤配对，指出是哪一步变慢了。
 - **签名，而不只是哈希链。** 哈希链看不见自己被截断。对"记录数 + 链头"的 Ed25519 签名补上这一刀，`openssl` 不装本工具也能验。
 - **该两个人签字的时候就两个人。** `requiredApprovals: 2` 让高风险步骤等到两个不同的人签字才执行，名字和时间进证据，不只留在终端回滚区。
-- **控制台和导出包。** `serve` 是给没跑演练的人看的只读控制台；`export` 打出一个 zip，带报告、原始记录、清单、校验和与 `verify.sh`。
+- **控制台和导出包。** `serve` 是给没跑演练的人看的只读控制台：`viewer` 看运行、报告、对比，`auditor` 额外看链校验与原始证据，每个请求进审计日志；`export` 打出一个 zip，带报告、原始记录、清单、校验和与 `verify.sh`。
 
 ## 一个真实的演练
 
@@ -177,14 +177,18 @@ drrehearsal plan <drill.yaml>              展示计划，不碰目标
 drrehearsal plan <drill.yaml> --format mermaid      流程图：阶段、风险、失败路径
 drrehearsal plan <drill.yaml> --format mermaid-seq  顺序图：碰了哪些系统、各几次
 drrehearsal run <drill.yaml> [--yes]       执行
+drrehearsal run <drill.yaml> --approval alice.json --approval bob.json --trust approvers.txt   带外签字闸门
 drrehearsal list [--limit N]               最近的运行
 drrehearsal report <run-id> [--html path]  终端摘要或单文件 HTML
 drrehearsal verify <run-id> [--pub key.pub]  重算证据链；校验签名
 drrehearsal diff <run-a> <run-b> [--fail-on-regression]  对比两次演练
 drrehearsal keygen                         生成 Ed25519 签名密钥
 drrehearsal sign <run-id> [--signer 名字]  给链头盖章
+drrehearsal approve request <drill> --step id          为一个闸门开票据
+drrehearsal approve sign <ticket> --key k --name alice 在自己的机器上签名
+drrehearsal approve verify --drill f --trust approvers.txt <文件…>   跑之前先验
 drrehearsal export <run-id> [--out 路径]   打成一个可审计的 zip（带 verify.sh）
-drrehearsal serve [--addr host:port]       只读控制台
+drrehearsal serve [--addr host:port] [--tokens-file 路径] [--audit 路径]   只读控制台
 drrehearsal executors                      列出传输原语
 drrehearsal version                        版本
 ```
@@ -195,7 +199,9 @@ drrehearsal version                        版本
 
 - preflight 闸门在任何变更发生前中止
 - 每步超时（默认 5 分钟）
-- 高风险步骤有审批闸门，提示里显示步骤名
+- 高风险步骤有审批闸门，提示里显示步骤名；`requiredApprovals` 要的是不同的人，终端敲名字或带外签名都行
+- 带外签名按「姓名 + 公钥指纹」的信任清单校验，没登记过的钥匙在开跑前就被拒绝
+- 控制台出了回环地址就必须带令牌；viewer 与 auditor 是两个角色，每个请求都进审计日志
 - 只回滚实际尝试过的步骤，逆序执行
 - 回滚不问审批、用独立 context，取消中的演练也能恢复
 - HTTP 步骤回滚绝不重放原请求
@@ -220,9 +226,9 @@ drrehearsal version                        版本
 
 ## 状态
 
-v0.4，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
+v0.5，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
 
-下一步：带外身份的审批服务、keyless 签名（Sigstore/cosign）与透明日志、控制台权限模型、固定版式 PDF 包。
+v0.5 把审批闸门做成了审计员能相信的东西：签名票据、变更委员会维护的信任清单、控制台角色与访问日志。下一步是 keyless 签名（Sigstore/cosign）加透明日志，以及固定版式 PDF 包；前者要外部身份服务，后者要能嵌入的中文字体授权，都放到 v0.6 真做，不在这里糊一个假的。
 
 ## 构建
 

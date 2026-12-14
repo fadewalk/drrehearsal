@@ -5,35 +5,60 @@
 ## 只读控制台
 
 ```bash
+# 本机看：默认不开认证，只监听回环
 drrehearsal serve
 # console  http://127.0.0.1:8088  (sqlite index, /Users/me/.drrehearsal/evidence)
-# read-only; Ctrl-C to stop
+# auth     open, loopback only
+
+# 给团队看：两个角色，各一个令牌。写进 0600 的文件，别放进命令行参数——
+# 参数在 ps 里对同机所有用户可见。
+printf 'viewer %s\nauditor %s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" \
+  > ~/.drrehearsal/console-tokens && chmod 600 ~/.drrehearsal/console-tokens
+drrehearsal serve --tokens-file ~/.drrehearsal/console-tokens
+# auth     1 viewer, 1 auditor token(s)
+# audit    ~/.drrehearsal/console-audit.jsonl
 ```
 
 默认只监听本机。索引来自和 CLI 同一个 `--store`，所以指向 PostgreSQL 就自动是团队共享的历史，不需要另起一份数据。
 
-页面只有几个，都是读：
+页面都是读的，但**能看什么分角色**：
 
-| 路径 | 内容 |
-| --- | --- |
-| `/` | 最近的演练，状态、RTO、通过步数 |
-| `/runs/<run-id>` | 单次演练：指标、每一步的耗时与证据链接 |
-| `/runs/<run-id>/report` | 单文件 HTML 报告，和 `report --html` 同源 |
-| `/runs/<run-id>/verify` | 现场重算哈希链，有签名就一并显示 |
-| `/runs/<run-id>/evidence/<file>` | 原样返回证据记录（`*.json` / 签名文件） |
-| `/compare?a=<run>&b=<run>` | 两次演练的逐个步骤对比 |
-| `/healthz` | 探活 |
+| 路径 | 内容 | viewer | auditor |
+| --- | --- | --- | --- |
+| `/` | 最近的演练，状态、RTO、通过步数 | ✓ | ✓ |
+| `/runs/<run-id>` | 单次演练：指标、每步耗时、审批人、证据链接 | ✓ | ✓ |
+| `/runs/<run-id>/report` | 单文件 HTML 报告，和 `report --html` 同源 | ✓ | ✓ |
+| `/runs/<run-id>/verify` | 现场重算哈希链，有签名就一并显示 | — | ✓ |
+| `/runs/<run-id>/evidence/<file>` | 原样返回证据记录（`*.json` / 签名文件） | — | ✓ |
+| `/compare?a=<run>&b=<run>` | 两次演练的逐个步骤对比 | ✓ | ✓ |
+| `/logout` | 清掉会话 cookie | ✓ | ✓ |
+| `/healthz` | 探活，不需要令牌 | ✓ | ✓ |
 
-![控制台里的单次演练](/screenshots/console.png)
+![控制台里的单次演练：审批人来自证据记录](/screenshots/console.png)
 
-只读是设计约束，不是还没做完：能改状态的东西必须留在终端，因为那里才会写证据。控制台里没有按钮能启动、审批或回滚一次演练，POST 一律 405。
+只读是设计约束，不是还没做完：能改状态的东西必须留在终端，因为那里才会写证据。控制台里没有按钮能启动、审批或回滚一次演练，POST 一律 405。带外审批的签字人、公钥指纹和 `via` 字段直接从证据的 `meta` 读出来，显示在步骤表里——索引丢了也影响不到它。
+
+签名页把链校验和签名放在一起，只对 auditor 开放：
+
+![链与签名校验](/screenshots/console-verify.png)
 
 对比页把 `drrehearsal diff` 的原样输出嵌在页面里，谁都可以贴一条链接给同事：
 
 ![对比两次演练](/screenshots/console-compare.png)
 
-::: warning 没有登录，就别暴露到公网
-控制台没有认证，它假设你在本机或内网里看。要跨机器访问，绑 Tailscale/WireGuard 地址，或者在前面放一层带认证的反向代理。把 `--addr 0.0.0.0:8088` 直接挂到公网，等于把证据目录公开。
+## 认证、角色与访问日志
+
+- **不开令牌时只允许回环地址。** `--addr 0.0.0.0:8088` 会直接报错退出，不会默默把证据目录挂到局域网。
+- **令牌按角色发。** `viewer` 能看运行、报告、对比；`auditor` 额外能看链校验和原始记录。令牌至少 16 字符，同一个令牌不能挂两个角色。用 `--tokens-file`（每行 `角色 令牌`，文件 0600）而不是 `--token`，避免令牌出现在 `ps` 的输出里；`--token` 留给临时调试。
+- **只交换一次。** 浏览器打开 `/?token=…`，服务端种一个 `HttpOnly`、`SameSite=Strict` 的会话 cookie，然后把 `token` 从 URL 里去掉并 302。之后地址栏、截图、`Referer` 里都不会再出现令牌。
+- **每个请求进审计。** 指定 `--audit` 或使用默认的 `~/.drrehearsal/console-audit.jsonl`，一行一个 JSON，含时间、角色、方法、路径、来源地址、状态码；401 和 403 也记：
+
+```json
+{"time":"2026-12-14T08:32:39Z","role":"viewer","method":"GET","path":"/runs/20261214-162120-c961/verify","remote":"127.0.0.1:58383","status":403}
+```
+
+::: warning 令牌是 bearer secret，控制台本身不提供 TLS
+令牌等价于密码：谁能读到它，谁就能用那个角色看。跨机器访问请在前面放 TLS 反向代理，或者绑 Tailscale/WireGuard；不要把带令牌的链接贴进公开工单，也不要把它放进截图。
 :::
 
 ## 合规导出包

@@ -171,7 +171,7 @@ preflight:
 
 ### 风险与审批
 
-`risk` 是给人看的警示，不改变执行。`approval: true` 会让非 low 风险的步骤在动手前停下来等一句确认；`--yes` 可以跳过（CI、dry-run）。
+`risk` 是给人看的警示，不改变执行。`approval: true` 会让非 low 风险的步骤在动手前停下来等确认。确认可以来自终端，也可以来自带外票据（`run --approval … --trust`），后者不弹提示、只验签。`--yes` 可以跳过（CI、dry-run），但它和 `--approval` 互斥。
 
 要两个人签字，加 `requiredApprovals`：
 
@@ -184,7 +184,7 @@ preflight:
   run: promote --to standby
 ```
 
-名字必须不同，同一个人输两次会让这一步直接失败。签字人、时间写进证据记录的 `meta.approval.N.by` / `.at`，事后可查。机制的边界见[签名与审批](/trust)。
+名字必须不同，同一个人输两次会让这一步直接失败。签字人、时间、公钥指纹和来源（`ticket` / `terminal`）写进证据记录的 `meta.approval.N.by` / `.at` / `.key` / `.via`，事后可查。机制的边界见[签名与审批](/trust)。
 
 ## expect
 

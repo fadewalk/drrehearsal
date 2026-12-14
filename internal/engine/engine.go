@@ -54,8 +54,9 @@ type Options struct {
 }
 
 // Approver asks one person to sign off. index and total are 1-based, so a
-// caller can prompt "2 of 3".
-type Approver func(s spec.Step, index, total int) (name string, ok bool, err error)
+// caller can prompt "2 of 3". The returned Approval carries the time and key
+// fingerprint when the sign-off came from a signed ticket rather than a prompt.
+type Approver func(s spec.Step, index, total int) (Approval, bool, error)
 
 // Engine runs drills.
 type Engine struct {
@@ -92,8 +93,10 @@ type Outcome struct {
 
 // Approval is one person's sign-off on a gate.
 type Approval struct {
-	By string
-	At time.Time
+	By          string
+	At          time.Time
+	Fingerprint string // set when the approval was a signed ticket
+	Via         string // "terminal" or "ticket"
 }
 
 // Summary is the result of a run.
@@ -348,8 +351,9 @@ func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, t
 		fmt.Fprintf(out, "  %s approval required (%s risk, %d %s)\n",
 			text.Pad(label, 46), s.Risk, required, plural(required, "person", "people"))
 		seen := map[string]bool{}
+		seenKey := map[string]bool{}
 		for i := 1; i <= required; i++ {
-			name, ok, err := e.approve(s, i, required)
+			a, ok, err := e.approve(s, i, required)
 			if err != nil {
 				outcome.Status = StatusError
 				outcome.Err = err
@@ -363,20 +367,35 @@ func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, t
 				e.record(ev, runID, outcome)
 				return outcome
 			}
-			if name == "" {
-				name = "operator"
+			if a.By == "" {
+				a.By = "operator"
 			}
-			if seen[name] {
+			if a.At.IsZero() {
+				a.At = time.Now()
+			}
+			if a.Via == "" {
+				a.Via = "terminal"
+			}
+			if seen[a.By] {
 				// Two entries from one person is one approval wearing a
 				// disguise; recording it as two would falsify the record.
 				outcome.Status = StatusError
-				outcome.Err = fmt.Errorf("approval %d/%d: %q already approved this step; approvers must be distinct", i, required, name)
+				outcome.Err = fmt.Errorf("approval %d/%d: %q already approved this step; approvers must be distinct", i, required, a.By)
 				e.record(ev, runID, outcome)
 				return outcome
 			}
-			seen[name] = true
-			outcome.Approvals = append(outcome.Approvals, Approval{By: name, At: time.Now()})
-			fmt.Fprintf(out, "  %s approved by %s (%d/%d)\n", text.Pad(label, 46), name, i, required)
+			if a.Fingerprint != "" && seenKey[a.Fingerprint] {
+				outcome.Status = StatusError
+				outcome.Err = fmt.Errorf("approval %d/%d: key %s already signed this step; approvers must be distinct", i, required, a.Fingerprint)
+				e.record(ev, runID, outcome)
+				return outcome
+			}
+			seen[a.By] = true
+			if a.Fingerprint != "" {
+				seenKey[a.Fingerprint] = true
+			}
+			outcome.Approvals = append(outcome.Approvals, a)
+			fmt.Fprintf(out, "  %s approved by %s (%d/%d)\n", text.Pad(label, 46), a.By, i, required)
 		}
 	}
 
@@ -474,12 +493,12 @@ attempts:
 
 // approve collects one sign-off, falling back to the terminal when the caller
 // did not supply an Approver.
-func (e *Engine) approve(s spec.Step, i, n int) (string, bool, error) {
+func (e *Engine) approve(s spec.Step, i, n int) (Approval, bool, error) {
 	if e.opts.Approve != nil {
 		return e.opts.Approve(s, i, n)
 	}
 	ok, err := executor.Confirm(fmt.Sprintf("Approval %d/%d for %q", i, n, s.Name))
-	return "operator", ok, err
+	return Approval{By: "operator", At: time.Now(), Via: "terminal"}, ok, err
 }
 
 func plural(n int, one, many string) string {
@@ -515,6 +534,12 @@ func (e *Engine) record(ev *evidence.Writer, runID string, out Outcome) {
 		for i, a := range out.Approvals {
 			meta[fmt.Sprintf("approval.%d.by", i+1)] = a.By
 			meta[fmt.Sprintf("approval.%d.at", i+1)] = a.At.UTC().Format(time.RFC3339)
+			if a.Fingerprint != "" {
+				meta[fmt.Sprintf("approval.%d.key", i+1)] = a.Fingerprint
+			}
+			if a.Via != "" {
+				meta[fmt.Sprintf("approval.%d.via", i+1)] = a.Via
+			}
 		}
 		res.Meta = meta
 	}

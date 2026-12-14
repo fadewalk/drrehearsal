@@ -28,13 +28,19 @@ features:
     details: 每步一条 JSON，记录原样命令、stdout、stderr、退出码与耗时，并用 SHA-256 逐条链接。drrehearsal verify 能指出第一条被改过的记录。
   - icon: 🔌
     title: 六个原语接所有系统
-    details: ssh、http、sql、local、manual。Oracle Data Guard 是 ssh + sql，F5 切换是 http，Ceph 降级是 ssh，K8s 排水是 local + kubectl。
+    details: ssh、http、sql、local、manual、winrm。Oracle Data Guard 是 ssh + sql，F5 切换是 http，Ceph 降级是 ssh，K8s 排水是 local + kubectl。
   - icon: 🧯
     title: 失败会自己往回走
     details: 任一步失败或 Ctrl-C，引擎按逆序撤销"实际尝试过"的步骤。回滚不问审批、用独立 context，保证取消中的演练也能恢复现场。
   - icon: 📦
     title: 一个文件，零依赖
     details: 交叉编译到 Linux / macOS / Windows，纯 Go SQLite 不需要 cgo。报告是单文件 HTML，内嵌样式、零 JS，可以直接附进变更单归档。
+  - icon: 🖊️
+    title: 签字可以带外
+    details: 票据绑死剧本的 SHA-256，审批人在自己的机器上签名；运行机只认变更委员会登记的「姓名 + 指纹」，气隙环境也能做实职责分离。
+  - icon: 🖥️
+    title: 控制台只读，角色分明
+    details: viewer 看运行与报告，auditor 才能看链校验和原始证据；不开令牌只许回环访问，每个请求都写审计日志。
 ---
 
 <div class="dr-strip">

@@ -65,19 +65,27 @@ Versions follow [GitHub Releases](https://github.com/fadewalk/drrehearsal/releas
 - Prometheus assertions: `expect.prometheus`, evaluated by Prometheus, compared by the tool
 - Notification webhooks: `spec.notify`, filtered by terminal status, delivery recorded in the evidence chain, and a failed webhook never rewrites the verdict
 
-### v0.4 — trust and visibility (current)
+### v0.4 — trust and visibility (done)
 
 - Signing: `drrehearsal sign`, a detached Ed25519 signature over "record count + chain head", closing the gap a hash chain cannot see (truncation). `verify --pub` checks it against a key you trust, and `openssl` checks it without this tool
 - Multi-party approval: `requiredApprovals: N` needs N distinct names before the step runs; names and times land in the evidence `meta`
 - Read-only web console: `serve`, for history, reports, live chain checks and run comparison
 - Compliance bundle: `export`, one zip with the report, the original records, `manifest.json`, `SHA256SUMS` and `verify.sh`
 
-### v0.5 — organisation scale
+### v0.5 — organisation scale (current release)
 
-- An approval service with out-of-band identity (OIDC, OTP) for real separation of duties, instead of two names typed on one terminal
-- Keyless signing (Sigstore / cosign) and a transparency log, solving public key distribution
-- A permission model for the console beyond read-only (RBAC, access audit)
-- A fixed-layout PDF bundle (today the report is HTML; printing gives PDF)
+- Out-of-band signed approvals: `approve request` writes a ticket, each approver runs `approve sign` **on their own machine**, and the ticket is bound to the drill file's SHA-256. `run --approval … --trust` accepts only a name + fingerprint the change board registered. Works air-gapped; tickets and signatures are plain JSON
+- A console permission model: `--tokens-file` (one role and token per line, recommended) or temporary `--token viewer:… --token auditor:…`. A viewer reads runs, reports and diffs; an auditor also reads chain checks and raw evidence. Without tokens only loopback is accepted, and every request writes a JSONL audit line
+- Approvers, key fingerprints and how the sign-off arrived (`ticket` / `terminal`) are read from the evidence `meta` and shown in the console's step table
+
+This release deliberately does **not** add an OIDC/OTP approval service or keyless signing. The reason is in the next section, and it is not laziness: a ticket already gives real separation of duties on an air-gapped network, while OIDC needs an identity provider, callback URLs and key custody. Half of that is worse than none.
+
+### v0.6 — external trust and layout
+
+- Optional approval service: OIDC / OTP identities, moving the name-to-fingerprint registry from a file into an authenticated service
+- Keyless signing (Sigstore / cosign) with a transparency log, for key distribution and long-term verifiability; needs OIDC identity and a public log
+- A fixed-layout PDF bundle: needs an embeddable, redistributable CJK font licence plus deterministic pagination and subsetting. Today's HTML report prints to PDF honestly; there is no fake PDF
+- Optional global single-use registry for tickets, so one approval cannot authorize several runs within its TTL
 
 ### v1.0 — stable
 

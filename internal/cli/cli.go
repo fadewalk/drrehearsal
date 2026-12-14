@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/fadewalk/drrehearsal/internal/approval"
 	"github.com/fadewalk/drrehearsal/internal/diff"
 	"github.com/fadewalk/drrehearsal/internal/engine"
 	"github.com/fadewalk/drrehearsal/internal/executor"
@@ -69,6 +70,7 @@ SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
 
 	root.AddCommand(
 		newValidateCmd(),
+		newApprovalCmd(),
 		newPlanCmd(),
 		newRunCmd(&g),
 		newListCmd(&g),
@@ -166,8 +168,12 @@ policy check can fail a build before anything is executed.`,
 }
 
 func newRunCmd(g *globalOptions) *cobra.Command {
-	var dryRun bool
-	var maxParallel int
+	var (
+		dryRun      bool
+		maxParallel int
+		approvals   []string
+		trustPath   string
+	)
 	cmd := &cobra.Command{
 		Use:   "run <drill.yaml>",
 		Short: "Execute a drill",
@@ -189,6 +195,33 @@ the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
 			}
 			defer st.Close()
 
+			approver := terminalApprover(g.approvers)
+			if len(approvals) > 0 {
+				if g.yes {
+					return errors.New("--yes bypasses gates; it cannot be combined with signed approvals")
+				}
+				if trustPath == "" {
+					return errors.New("--approval needs --trust approvers.txt: a signature alone does not say who signed")
+				}
+				tr, err := approval.LoadTrust(trustPath)
+				if err != nil {
+					return err
+				}
+				digest, err := approval.Digest(args[0])
+				if err != nil {
+					return err
+				}
+				set, err := approval.LoadSet(approvals, digest, tr, time.Now())
+				if err != nil {
+					return err
+				}
+				if err := requireApprovalCoverage(d, set); err != nil {
+					return err
+				}
+				approver = ticketApprover(set)
+				fmt.Printf("approvals  %d signed, drill sha256 %s…\n", len(approvals), digest[:12])
+			}
+
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			ctx = executor.WithAutoApprove(ctx, g.yes)
@@ -200,7 +233,7 @@ the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
 				DryRun:       dryRun,
 				AutoApprove:  g.yes,
 				MaxParallel:  maxParallel,
-				Approve:      terminalApprover(g.approvers),
+				Approve:      approver,
 			})
 
 			sum, err := e.Run(ctx, d)
@@ -224,6 +257,8 @@ the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the plan instead of executing")
 	cmd.Flags().IntVar(&maxParallel, "max-parallel", 4, "how many parallel verify steps may run at once")
+	cmd.Flags().StringSliceVar(&approvals, "approval", nil, "signed approval file (repeatable); replaces the terminal prompt")
+	cmd.Flags().StringVar(&trustPath, "trust", "", "trust list of approver name + key fingerprint (needed with --approval)")
 	return cmd
 }
 

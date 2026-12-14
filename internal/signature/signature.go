@@ -82,6 +82,17 @@ func Generate() (privPEM, pubPEM []byte, err error) {
 	return privPEM, pubPEM, nil
 }
 
+// EncodePublic renders an Ed25519 public key as a PKIX PEM block, matching
+// the .pub file keygen writes. Callers that only hold the private key can use
+// it to embed the public half in a signed document.
+func EncodePublic(pub ed25519.PublicKey) ([]byte, error) {
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), nil
+}
+
 // LoadPrivate parses an Ed25519 private key from PEM.
 func LoadPrivate(raw []byte) (ed25519.PrivateKey, error) {
 	block, _ := pem.Decode(raw)

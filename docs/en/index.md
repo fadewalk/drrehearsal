@@ -27,14 +27,20 @@ features:
     title: Evidence you can verify
     details: One JSON record per step with the exact command, stdout, stderr, exit code and timing, chained by SHA-256. drrehearsal verify points at the first record that was edited.
   - icon: 🔌
-    title: Five transports, not 200 connectors
-    details: ssh, http, sql, local, manual. Oracle Data Guard is ssh + sql. F5 failover is http. Ceph demotion is ssh. Kubernetes drain is local + kubectl.
+    title: Six transports, not 200 connectors
+    details: ssh, http, sql, local, manual, winrm. Oracle Data Guard is ssh + sql. F5 failover is http. Ceph demotion is ssh. Kubernetes drain is local + kubectl.
   - icon: 🧯
     title: Failure unwinds itself
     details: On error or Ctrl-C the engine rolls back attempted steps in reverse, without asking for approval, on a fresh context, so a cancelled drill can still recover.
   - icon: 📦
     title: One file, zero dependencies
     details: Cross-compiles to Linux, macOS and Windows. Pure Go SQLite, no cgo. Reports are single-file HTML with inline CSS and zero JavaScript, ready to attach to a change ticket.
+  - icon: 🖊️
+    title: Sign-off can leave the room
+    details: A ticket is bound to the drill's SHA-256; approvers sign on their own machines; the run accepts only names and fingerprints the change board registered. Real separation of duties, air-gapped.
+  - icon: 🖥️
+    title: A read-only console with roles
+    details: A viewer reads runs and reports; an auditor also reads chain checks and raw evidence. Without a token only loopback is served, and every request is audited.
 ---
 
 <div class="dr-strip">

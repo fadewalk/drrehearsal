@@ -135,9 +135,96 @@ Sign-offs go into the evidence, not just the scrollback. `meta` in `000-promote-
 
 `--approver alice,bob` pre-fills the names. `--yes` skips every gate, for CI and dry runs; skipped gates carry no `approvals` field, so it is visible afterwards.
 
-::: warning What it stops, and what it does not
-On one terminal, one person can type two names. This prevents **accidents** and **one person deciding alone**; it does not prevent collusion. Real separation of duties needs an out-of-band identity (an approval system, OTP, SSO). That is the v0.5 approval service, not something a command line can honestly fake.
+::: warning Names at a terminal are convenience
+On one terminal, one person can type two names. This prevents **accidents** and **one person deciding alone**; it does not prevent collusion. To prevent collusion the signature has to happen on someone else's machine - which is the next section.
 :::
+
+## Out-of-band approvals: tickets, signatures, trust list
+
+v0.5 moves the sign-off off the run machine. Four steps, each leaving something another person can check independently:
+
+```bash
+# 1. The requester opens a ticket for one gate (no private key needed)
+drrehearsal approve request examples/07-two-person-approval.yaml \
+  --step promote-standby --by Wen --out ticket.json
+
+# 2. Each approver signs the same ticket on their own machine
+drrehearsal approve sign ticket.json --key ~/.drrehearsal/alice.key \
+  --name alice --out alice.json
+drrehearsal approve sign ticket.json --key ~/.drrehearsal/bob.key \
+  --name bob --out bob.json
+
+# 3. The change board registers names and key fingerprints (not on the run machine)
+#    alice 9c32d45fe808e0a5
+#    bob   5eaed20836f69457
+
+# 4. The run machine only verifies; it prompts for nothing
+drrehearsal run examples/07-two-person-approval.yaml \
+  --approval alice.json --approval bob.json --trust approvers.txt
+```
+
+A ticket holds no secrets, so it can travel over chat or a change ticket:
+
+```json
+{
+  "version": "drrehearsal.dev/approval-ticket/v1",
+  "drill": "two-person-rule",
+  "specDigest": "5249f5bed146… (SHA-256 of the whole YAML file)",
+  "step": "promote-standby",
+  "stepName": "Promote standby",
+  "requestedBy": "Wen",
+  "requestedAt": "2026-12-14T08:21:12Z",
+  "expiresAt": "2026-12-15T08:21:12Z",
+  "nonce": "…"
+}
+```
+
+An approval file is `ticket + approver + time + public key + Ed25519 signature`. Before the run starts, `LoadSet` checks the signature, the ticket version, **the drill file's SHA-256**, the expiry, that the name is on the trust list, that the fingerprint matches, and that one step did not get signed twice. One failure stops the whole run before anything is touched:
+
+```text
+error: alice.json: key 9c32d45fe808e0a5 does not match the fingerprint registered for "alice" (0000000000000000)
+error: alice.json: approval: ticket is for drill 5249f5bed146…, not the file being run
+error: signed approvals do not cover this drill: promote-standby needs 2, has 1
+```
+
+The evidence record gains two fields per approval:
+
+```json
+{
+  "approvals": "2",
+  "approval.1.by": "alice",
+  "approval.1.at": "2026-12-14T08:21:16Z",
+  "approval.1.key": "9c32d45fe808e0a5",
+  "approval.1.via": "ticket",
+  "approval.2.by": "bob",
+  "approval.2.key": "5eaed20836f69457",
+  "approval.2.via": "ticket"
+}
+```
+
+`approve verify` checks the pile before the change window opens, so a missing signature costs a minute instead of a window:
+
+```bash
+drrehearsal approve verify --drill examples/07-two-person-approval.yaml \
+  --trust approvers.txt alice.json bob.json
+# ok  promote-standby  2/2  alice, bob
+```
+
+### What it proves
+
+- The signature was made by a specific private key over the whole ticket
+- The ticket is bound to a **byte-for-byte** copy of the drill file; editing a comment invalidates it
+- The signature was made before the expiry
+- The key's fingerprint is mapped to that name by the trust list
+
+### What it does not prove
+
+- **Who can edit the trust list.** If the operator can edit `approvers.txt`, they can register their own key under any name. The list has to be maintained outside the run machine, or delivered read-only; the tool cannot decide who owns a local file's write permission.
+- **The human behind the name.** The list is a name-to-fingerprint mapping, not SSO. Which person holds that key is the board's responsibility when it registers it.
+- **Not single-use.** A ticket can authorize several runs of the same file until it expires; the tool keeps no global use registry. Shrink the TTL, or treat the ticket as authorization for a change window rather than for one execution.
+- **The offline clock.** Expiry is judged by the run machine's local time. A wrong clock means a wrong window.
+
+`--yes` and `--approval` are mutually exclusive: auto-approve means skipping gates, which cannot be combined with "I brought signatures". This does not add an OIDC or OTP service; that needs an identity provider and network, and belongs to an optional v0.6 approval service. What ships now works air-gapped: tickets and signatures are ordinary JSON, and a USB stick is enough to carry them.
 
 ## The whole sequence
 

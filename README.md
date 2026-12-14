@@ -52,7 +52,8 @@ drrehearsal is that missing layer:
 - **Runs are comparable.** One SQLite file on a laptop, PostgreSQL for a team. `drrehearsal diff` pairs two runs step by step and names the step that got slower.
 - **Signed, not just chained.** A hash chain cannot see its own tail being cut. An Ed25519 signature over the record count and chain head closes that, and `openssl` can check it without installing this tool.
 - **Two names when it matters.** `requiredApprovals: 2` refuses to run a high-risk step until two distinct people sign off; the names and times go into the evidence, not the scrollback.
-- **A console and a bundle.** `serve` is a read-only console for people who did not run the drill. `export` produces one zip with the report, records, manifest, checksums and a `verify.sh`.
+- **Sign-off that leaves the terminal.** A ticket binds one step to the SHA-256 of the drill file. Each approver signs it on their own machine. `run --approval … --trust` refuses any signature whose key the change board has not registered, so separation of duty is a key fact, not two keystrokes by the operator.
+- **A console with roles and a bundle.** `serve` is a read-only console; `--tokens-file` (or `--token` for a quick test) splits what a reader may see and appends every request to an audit log. `export` produces one zip with the report, records, manifest, checksums and a `verify.sh`.
 
 ## A real drill
 
@@ -178,14 +179,18 @@ drrehearsal plan <drill.yaml>              show the plan, touch nothing
 drrehearsal plan <drill.yaml> --format mermaid      flowchart of phases, risk, failure paths
 drrehearsal plan <drill.yaml> --format mermaid-seq  sequence diagram: who gets touched, how often
 drrehearsal run <drill.yaml> [--yes]       execute
+drrehearsal run <drill.yaml> --approval alice.json --approval bob.json --trust approvers.txt   signed gates
 drrehearsal list [--limit N]               recent runs
 drrehearsal report <run-id> [--html path]  terminal or single-file HTML
 drrehearsal verify <run-id> [--pub key.pub]   re-hash the chain; check the signature
 drrehearsal diff <run-a> <run-b> [--fail-on-regression]   compare two runs
 drrehearsal keygen                         create an Ed25519 signing key
 drrehearsal sign <run-id> [--signer name]  sign the chain head
+drrehearsal approve request <drill> --step id          write a ticket for one gate
+drrehearsal approve sign <ticket> --key k --name alice sign it on your own machine
+drrehearsal approve verify --drill f --trust approvers.txt <files…>   check before running
 drrehearsal export <run-id> [--out path]   one auditable zip with verify.sh
-drrehearsal serve [--addr host:port]       read-only console over the index
+drrehearsal serve [--addr host:port] [--tokens-file path] [--audit path]   read-only console
 drrehearsal executors                      list transports
 drrehearsal version                        print the version
 ```
@@ -196,7 +201,9 @@ State lives in `~/.drrehearsal/` by default: `drrehearsal.db` (SQLite, pure Go) 
 
 - preflight gates abort before anything changes
 - per-step timeouts (default 5m)
-- approval gates on high-risk steps, with the step name in the prompt; `requiredApprovals` asks for distinct people
+- approval gates on high-risk steps; `requiredApprovals` asks for distinct people, either typed at the terminal or signed out of band
+- signed approvals are checked against a trust list of name + key fingerprint; an unregistered key is refused before the run starts
+- the console needs a token off loopback; viewer and auditor are different roles, and every request is audited
 - reverse rollback of attempted steps only
 - rollback runs without prompts, on a fresh context, so a cancelled drill can still recover
 - HTTP step rollback never replays the original request
@@ -221,9 +228,9 @@ Full documentation, in Chinese and English: **<https://fadewalk.github.io/drrehe
 
 ## Status
 
-v0.4, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
+v0.5, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
 
-Next: an approval service with out-of-band identity, keyless signing (Sigstore/cosign) and a transparency log, RBAC for the console, fixed-layout PDF bundles.
+v0.5 makes the approval gate something an auditor can believe: signed tickets, a board-controlled trust list, console roles and an access log. Next: keyless signing (Sigstore/cosign) with a transparency log, and a fixed-layout PDF bundle. Both need external services or a licensed CJK font, so they are v0.6 work rather than something to fake here.
 
 ## Build
 

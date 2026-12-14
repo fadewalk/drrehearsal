@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/fadewalk/drrehearsal/internal/evidence"
 	"github.com/fadewalk/drrehearsal/internal/spec"
@@ -44,11 +45,11 @@ func approvalEngine(t *testing.T, names []string, consent bool) (*Engine, *bytes
 	e := New(Options{
 		EvidenceRoot: dir,
 		Out:          &out,
-		Approve: func(s spec.Step, i, n int) (string, bool, error) {
+		Approve: func(s spec.Step, i, n int) (Approval, bool, error) {
 			if i-1 >= len(names) {
-				return "extra", consent, nil
+				return Approval{By: "extra", At: time.Now()}, consent, nil
 			}
-			return names[i-1], consent, nil
+			return Approval{By: names[i-1], At: time.Now()}, consent, nil
 		},
 	})
 	return e, &out, dir
