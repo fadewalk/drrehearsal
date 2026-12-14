@@ -36,6 +36,7 @@ spec:
   preflight: [...]
   steps: [...]
   rollback: {...}
+  notify: [...]        # optional, terminal-state webhooks
 ```
 
 ---
@@ -259,6 +260,43 @@ expect:
 All present assertions must pass. With no `expect` block the contract is:
 exit code zero, and for HTTP a 2xx status.
 
+### expect.prometheus
+
+Some objectives produce no stdout worth asserting on. How many replicas are up,
+whether the error rate dropped, whether the queue drained: those facts live in
+the monitoring system. Instead of asking people to write curl plus jq and
+compare strings, the threshold goes into the drill:
+
+```yaml
+expect:
+  prometheus:
+    url: http://prometheus.monitoring:9090
+    query: sum(up{job="api",env="dr"})
+    compare: gte
+    value: 3
+```
+
+| Field | Meaning |
+|---|---|
+| `url` | Prometheus API base, e.g. `http://host:9090`; a full `/api/v1/query` also works |
+| `query` | PromQL expression, evaluated by Prometheus |
+| `compare` | `eq`, `ne`, `gt`, `gte`, `lt`, `lte`; required when `value` is set |
+| `value` | threshold; omit it to assert only that a sample exists |
+| `tolerance` | float tolerance, used by `eq` and `ne` |
+| `headers` | extra request headers, for basic auth or bearer tokens |
+| `timeout` | query timeout, 15s by default |
+
+Three boundaries, stated because vague ones cost trust later:
+
+- **It is not a PromQL engine.** Prometheus evaluates the expression; this tool
+  fetches one sample and applies the comparison. Range queries are refused with
+  a hint to aggregate first.
+- **`NaN` and an empty vector are failures.** A query that returns nothing does
+  not pass optimistically; it fails with "no series".
+- **The sample goes into the evidence.** Raw text, number, expression and
+  timestamp land in `meta`, so an auditor can see what the monitoring system
+  actually answered at that moment.
+
 ### measure
 
 ```yaml
@@ -283,6 +321,41 @@ Marks a best-effort step: a failure is recorded but does not abort the drill or
 trigger rollback. Use it for optional evidence collection, never for a switch.
 
 ---
+
+## spec.notify
+
+Half the value of a drill is that someone knows the result. `notify` posts the
+summary when the run reaches a terminal state:
+
+```yaml
+spec:
+  notify:
+    - name: oncall
+      url: https://hooks.example.com/services/T000/B000/${WEBHOOK_TOKEN}
+      on: [failed, rolled-back]
+      headers:
+        X-Drill: drrehearsal
+      timeout: 10s
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | what the report calls it; defaults to the URL host |
+| `url` | POST target, `http://` or `https://` |
+| `on` | `passed`, `failed`, `rolled-back`, `aborted`; empty means all |
+| `headers` | extra headers; tokens expand from `${VAR}` |
+| `timeout` | delivery timeout, 10s by default |
+
+Delivery is deliberately unheroic:
+
+- **A failed webhook never fails the drill.** The drill already happened; losing
+  the announcement must not rewrite the verdict.
+- **Delivery joins the evidence chain.** Each attempt writes a `notify-*`
+  record with the destination (query string and userinfo stripped), the HTTP
+  status and the error. "We told on-call" and "we assumed we told on-call" are
+  different claims.
+- **The body is a summary.** Run id, drill, status, RTO/RPO, step counts, evidence
+  directory. No credentials, no full logs.
 
 ## spec.rollback
 

@@ -34,6 +34,7 @@ const zhTheme = {
         { text: '架构', link: '/architecture' },
         { text: '接入矩阵', link: '/transports' },
         { text: '证据链', link: '/evidence' },
+        { text: '索引与对比', link: '/store' },
         { text: 'YAML 可视化', link: '/visualize' }
       ]
     },
@@ -97,6 +98,7 @@ const enTheme = {
         { text: 'Architecture', link: '/en/architecture' },
         { text: 'Transports', link: '/en/transports' },
         { text: 'Evidence', link: '/en/evidence' },
+        { text: 'Index and comparison', link: '/en/store' },
         { text: 'YAML as a diagram', link: '/en/visualize' }
       ]
     },

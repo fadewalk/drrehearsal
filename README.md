@@ -48,6 +48,8 @@ drrehearsal is that missing layer:
 - **Measured, not declared.** RTO is wall clock from the first switch to the first passing verify. RPO comes from the replication system, not from optimism.
 - **Bounded, not heroic.** Retries only on steps explicitly marked idempotent, parallelism only on assertions, both capped. The tool refuses the unsafe shortcut instead of trusting the author.
 - **Evidence, not logs.** Every step is a JSON record with the exact command, output, exit code and timing, chained with SHA-256. `drrehearsal verify` detects an edited record.
+- **Monitoring is an assertion source.** `expect.prometheus` asks Prometheus for a number and grades it, so "three replicas are up" is checkable without a shell one-liner.
+- **Runs are comparable.** One SQLite file on a laptop, PostgreSQL for a team. `drrehearsal diff` pairs two runs step by step and names the step that got slower.
 
 ## A real drill
 
@@ -121,9 +123,10 @@ drrehearsal plan   drills/mysql-failover.yaml   # what would happen, touching no
 drrehearsal run    drills/mysql-failover.yaml   # do it, gate by gate
 drrehearsal report <run-id> --html out.html     # a single file you can attach
 drrehearsal verify <run-id>                     # re-hash the evidence chain
+drrehearsal diff <run-a> <run-b>                # what drifted between two runs
 ```
 
-More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml), [Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml), [Windows AD failover](examples/05-windows-ad-failover.yaml).
+More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml), [Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml), [Windows AD failover](examples/05-windows-ad-failover.yaml), [Prometheus-gated cutover](examples/06-prometheus-gated.yaml).
 
 ## The access model
 
@@ -175,11 +178,12 @@ drrehearsal run <drill.yaml> [--yes]       execute
 drrehearsal list [--limit N]               recent runs
 drrehearsal report <run-id> [--html path]  terminal or single-file HTML
 drrehearsal verify <run-id>                re-hash the evidence chain
+drrehearsal diff <run-a> <run-b> [--fail-on-regression]   compare two runs
 drrehearsal executors                      list transports
 drrehearsal version                        print the version
 ```
 
-State lives in `~/.drrehearsal/` by default: `drrehearsal.db` (SQLite, pure Go) for the run index and `evidence/<run-id>/` for the records. Override with `--db` and `--evidence-dir`.
+State lives in `~/.drrehearsal/` by default: `drrehearsal.db` (SQLite, pure Go) for the run index and `evidence/<run-id>/` for the records. Override with `--db` and `--evidence-dir`, or point `--store` / `DRREHEARSAL_STORE` at a PostgreSQL database to share the index with a team. See [the run index](https://fadewalk.github.io/drrehearsal/en/store).
 
 ## Safety model
 
@@ -207,9 +211,9 @@ Full documentation, in Chinese and English: **<https://fadewalk.github.io/drrehe
 
 ## Status
 
-v0.2, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
+v0.3, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
 
-Next: PostgreSQL store, run comparison, Prometheus assertions, notification webhooks, signing, multi-user approvals, read-only web console.
+Next: signing (`drrehearsal sign`, cosign-compatible), multi-party approval records, a read-only web console, compliance export bundles.
 
 ## Build
 

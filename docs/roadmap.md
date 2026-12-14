@@ -50,7 +50,7 @@
 - SQLite 索引（纯 Go，无 cgo）
 - 六个平台二进制：Linux / macOS / Windows × amd64 / arm64
 
-### v0.2 — 补齐接入的短板（当前完成）
+### v0.2 — 补齐接入的短板（已完成）
 
 - `known_hosts` 校验：默认拒绝未知主机，可钉指纹，放行要留痕
 - `winrm` 传输原语，覆盖 Windows 主机（PowerShell 走 `-EncodedCommand`）
@@ -58,12 +58,12 @@
 - 并行 verify：`parallel: true` 的相邻断言同时跑，`--max-parallel` 控宽度
 - `plan --format json`：给流水线做策略检查，凭据全部脱敏
 
-### v0.3 — 团队协作
+### v0.3 — 团队协作（当前完成）
 
-- PostgreSQL 存储后端（`internal/store` 的接口边界已经留好）
-- `drrehearsal diff <run-a> <run-b>`：对比两次演练的步骤耗时与结果
-- Prometheus 指标断言（`expect.prometheus`）
-- 通知 Webhook：演练结束推送到 IM / 工单
+- PostgreSQL 索引后端：`--store` / `DRREHEARSAL_STORE`，与 SQLite 共用同一套语句
+- `drrehearsal diff <run-a> <run-b>`：按 step id 配对，标出变慢、状态翻转、新增步骤，`--fail-on-regression` 可直接做门禁
+- Prometheus 指标断言：`expect.prometheus`，Prometheus 求值，工具只比一个数
+- 通知 Webhook：`spec.notify`，按终态触发，投递本身进证据链，失败不影响演练结论
 
 ### v0.4 — 可信与可视
 

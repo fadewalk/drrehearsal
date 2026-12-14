@@ -48,6 +48,8 @@ drrehearsal 补的就是这一层：
 - **量出来的，不是写出来的。** RTO 是第一个 switch 开始到第一个 verify 通过的墙钟时间；RPO 从复制系统读数，不靠乐观。
 - **有边界，不靠英雄主义。** 只有显式标了幂等的步骤才能重试，只有断言才能并行，两者都有上限。工具拒绝不安全的捷径，而不是相信作者。
 - **证据，不是日志。** 每步一条 JSON，记录原样命令、输出、退出码与耗时，用 SHA-256 逐条链接。`drrehearsal verify` 能发现被改过的记录。
+- **监控系统也是断言来源。** `expect.prometheus` 直接向 Prometheus 要一个数并判定，"三个副本都活着"不必再写 shell 一行流。
+- **两次演练可以对比。** 笔记本上一个 SQLite 文件，团队用 PostgreSQL。`drrehearsal diff` 按步骤配对，指出是哪一步变慢了。
 
 ## 一个真实的演练
 
@@ -123,7 +125,7 @@ drrehearsal report <run-id> --html out.html     # 能直接附进工单的单文
 drrehearsal verify <run-id>                     # 重算证据链
 ```
 
-更多示例：[hello](examples/01-hello.yaml)、[MySQL 切换](examples/02-mysql-failover.yaml)、[Kubernetes 排水](examples/03-k8s-node-drain.yaml)、[站点切换](examples/04-site-switch.yaml)、[Windows AD 切换](examples/05-windows-ad-failover.yaml)。
+更多示例：[hello](examples/01-hello.yaml)、[MySQL 切换](examples/02-mysql-failover.yaml)、[Kubernetes 排水](examples/03-k8s-node-drain.yaml)、[站点切换](examples/04-site-switch.yaml)、[Windows AD 切换](examples/05-windows-ad-failover.yaml)、[监控断言切换](examples/06-prometheus-gated.yaml)。
 
 ## 接入模型
 
@@ -207,9 +209,9 @@ drrehearsal version                        版本
 
 ## 状态
 
-v0.2，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
+v0.3，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
 
-下一步：PostgreSQL 存储、演练对比、Prometheus 断言、通知 Webhook、签名、多人审批、只读 Web 控制台。
+下一步：签名（`drrehearsal sign`，cosign 兼容）、多人审批记录、只读 Web 控制台、合规导出包。
 
 ## 构建
 

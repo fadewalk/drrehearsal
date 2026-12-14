@@ -50,7 +50,7 @@ Versions follow [GitHub Releases](https://github.com/fadewalk/drrehearsal/releas
 - SQLite index, pure Go, no cgo
 - Six platform binaries: Linux / macOS / Windows × amd64 / arm64
 
-### v0.2 — close the access gaps (current)
+### v0.2 — close the access gaps (done)
 
 - `known_hosts` verification: unknown hosts are refused, fingerprints can be pinned, opt-outs are recorded
 - `winrm` transport for Windows hosts, with PowerShell scripts passed through `-EncodedCommand`
@@ -58,12 +58,12 @@ Versions follow [GitHub Releases](https://github.com/fadewalk/drrehearsal/releas
 - Parallel verify: adjacent `parallel: true` assertions run together, `--max-parallel` caps the width
 - `plan --format json` for pipeline policy checks, with every credential redacted
 
-### v0.3 — team workflows
+### v0.3 — team workflows (current)
 
-- PostgreSQL storage backend (the `internal/store` boundary is already there)
-- `drrehearsal diff <run-a> <run-b>`: compare step timings and outcomes
-- Prometheus metric assertions (`expect.prometheus`)
-- Notification webhooks on completion
+- PostgreSQL index backend: `--store` / `DRREHEARSAL_STORE`, sharing one set of statements with SQLite
+- `drrehearsal diff <run-a> <run-b>`: pairs steps by id, marks slower steps, status flips and new steps; `--fail-on-regression` turns it into a gate
+- Prometheus assertions: `expect.prometheus`, evaluated by Prometheus, compared by the tool
+- Notification webhooks: `spec.notify`, filtered by terminal status, delivery recorded in the evidence chain, and a failed webhook never rewrites the verdict
 
 ### v0.4 — trust and visibility
 

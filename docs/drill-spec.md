@@ -22,6 +22,7 @@ spec:
   preflight:    # 闸门
   steps:        # 主体：switch 与 verify
   rollback:     # 回滚策略
+  notify:       # 终态通知（可选）
 ```
 
 解析是严格的：`KnownFields(true)`，出现规范里没有的字段直接报错，而不是静默忽略。拼错 `prefligt` 会在 `validate` 阶段就失败，不会等到线上。
@@ -186,6 +187,35 @@ expect:
 
 多个断言同时存在时全部必须满足。
 
+## expect.prometheus：向监控系统要一个数
+
+有些目标没有可读的输出可以断言。副本数够不够、错误率有没有降下来、队列有没有排空——这些事实只存在于监控系统里。与其让人写一堆 curl 加 `jq` 再比字符串，不如直接把阈值写进剧本：
+
+```yaml
+expect:
+  prometheus:
+    url: http://prometheus.monitoring:9090
+    query: sum(up{job="api",env="dr"})
+    compare: gte
+    value: 3
+```
+
+| 字段 | 说明 |
+|---|---|
+| `url` | Prometheus 的 API 地址。写 `http://host:9090` 或完整的 `/api/v1/query` 都行 |
+| `query` | PromQL 表达式，由 Prometheus 自己求值 |
+| `compare` | `eq` / `ne` / `gt` / `gte` / `lt` / `lte`；有 `value` 时必填 |
+| `value` | 阈值；不写表示"这条查询必须返回一个样本" |
+| `tolerance` | 浮点比较的容差，仅对 `eq` / `ne` 生效 |
+| `headers` | 额外的请求头，用于 basic auth 或 bearer token |
+| `timeout` | 查询超时，默认 15s |
+
+三条边界，说清楚比含糊好：
+
+- **它不是 PromQL 引擎。** 表达式由 Prometheus 求值，这个工具只取回一个样本并做比较。想比 `rate(...[5m])` 就写 `rate(...[5m])`，但返回的必须是单值——range 查询会被拒绝，并提示你先聚合。
+- **`NaN` 和瞬时向量为空都算失败。** 查询没结果时不会"乐观通过"，它会告诉你没有样本。
+- **样本会进证据。** 原样文本、数值、查询语句和时间戳都写进 `meta`，审计时能看到当时监控系统到底返回了什么。
+
 ## measure：RPO
 
 RPO 不能从时间推导，它取决于复制技术：GTID 位点、SCN、存储快照序号、Kafka offset。所以剧本声明的不是"RPO 是多少"，而是"去哪里读"：
@@ -203,6 +233,35 @@ RPO 不能从时间推导，它取决于复制技术：GTID 位点、SCN、存�
 `measure.rpo` 是一个正则，必须且只能有一个捕获组，捕获到的是秒数。引擎把它和目标比较，两者都写进报告。
 
 测不到时，报告写 `not measured`，判定为 `unknown`。诚实的空白好过舒服的谎言。
+
+## notify：演练结束后通知谁
+
+演练的价值有一半在"有人知道结果"。`spec.notify` 在演练进入终态时把摘要推给 chat 或工单系统：
+
+```yaml
+spec:
+  notify:
+    - name: oncall
+      url: https://hooks.example.com/services/T000/B000/${WEBHOOK_TOKEN}
+      on: [failed, rolled-back]
+      headers:
+        X-Drill: drrehearsal
+      timeout: 10s
+```
+
+| 字段 | 说明 |
+|---|---|
+| `name` | 报告里显示的名字，默认取 URL 的主机名 |
+| `url` | POST 目标，必须是 `http://` 或 `https://` |
+| `on` | 触发状态：`passed` / `failed` / `rolled-back` / `aborted`；不写表示全部 |
+| `headers` | 附加请求头，token 用 `${VAR}` 展开 |
+| `timeout` | 投递超时，默认 10s |
+
+投递语义是刻意保守的：
+
+- **失败不影响演练结论。** webhook 挂了不能让一次通过的演练变成失败——事情已经发生了，通知只是告知。
+- **投递本身进证据链。** 每次投递写一条 `notify-*` 记录，里面有目标（去掉 query 和 userinfo）、HTTP 状态和响应摘要。报告里也会列出来，"通知了"和"以为通知了"是两件事。
+- **正文只带摘要。** run id、drill、状态、RTO/RPO、步数、证据目录。不带凭据，也不带完整日志。
 
 ## 回滚
 
