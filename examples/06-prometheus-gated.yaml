@@ -1,0 +1,124 @@
+# A drill whose proof lives in the monitoring system.
+#
+# Everything the operator needs to see is already scraped: replicas, error rate,
+# queue depth. Instead of writing curl | jq | grep pipelines inside the drill,
+# the thresholds are declared and Prometheus answers for them.
+#
+#   export DRILL_PROM_URL=http://prometheus.monitoring:9090
+#   export DRILL_WEBHOOK_URL=https://hooks.example.com/services/T000/B000
+#   drrehearsal run examples/06-prometheus-gated.yaml
+#
+# Nothing here touches production; the targets are a rehearsal cluster.
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: search-cluster-failover
+  title: 搜索集群主备切换（监控断言版）
+  description: 切换后不靠人眼看日志，而是让 Prometheus 证明副本、错误率和队列都到位。
+  owner: sre
+  tags: [search, ha, observability]
+  compliance:
+    - framework: 等保2.0
+      level: "三级"
+
+spec:
+  notify:
+    - name: oncall
+      url: ${DRILL_WEBHOOK_URL}
+      on: [failed, rolled-back]
+      headers:
+        X-Drill: drrehearsal
+      timeout: 10s
+
+  targets:
+    control:
+      executor: http
+      description: 集群控制器
+      baseURL: https://control.rehearsal.internal
+      headers:
+        Authorization: Bearer ${CONTROL_TOKEN}
+
+    edge:
+      executor: local
+      description: 执行演练的跳板机
+
+  objectives:
+    rto: 90s
+    rpo: 5s
+
+  preflight:
+    - id: control-api-alive
+      name: 控制器 API 可用
+      target: control
+      method: GET
+      path: /api/v1/health
+      expect:
+        status: 200
+
+    - id: prometheus-reachable
+      name: 监控至少能看到两个节点
+      target: edge
+      run: echo probe
+      expect:
+        prometheus:
+          url: ${DRILL_PROM_URL}
+          query: count(up{cluster="search",env="rehearsal"})
+          compare: gte
+          value: 2
+
+  steps:
+    - id: promote-secondary
+      name: 提升备集群为主
+      target: control
+      phase: switch
+      risk: high
+      approval: true
+      method: POST
+      path: /api/v1/cluster/promote
+      body: '{"site":"secondary"}'
+      rollback: >-
+        curl -fsS -X POST https://control.rehearsal.internal/api/v1/cluster/demote
+        -H "Authorization: Bearer $CONTROL_TOKEN"
+
+    - id: replicas-serving
+      name: 三个索引副本都在线
+      target: edge
+      phase: verify
+      parallel: true
+      run: echo checked
+      expect:
+        prometheus:
+          url: ${DRILL_PROM_URL}
+          query: sum(up{job="search-index",env="rehearsal"})
+          compare: gte
+          value: 3
+
+    - id: error-rate-low
+      name: 错误率低于 1%
+      target: edge
+      phase: verify
+      parallel: true
+      run: echo checked
+      expect:
+        prometheus:
+          url: ${DRILL_PROM_URL}
+          query: >-
+            sum(rate(http_requests_total{job="search-api",env="rehearsal",code=~"5.."}[5m]))
+            / sum(rate(http_requests_total{job="search-api",env="rehearsal"}[5m]))
+          compare: lt
+          value: 0.01
+          tolerance: 0.002
+
+    - id: queue-drained
+      name: 索引队列已排空
+      target: edge
+      phase: verify
+      parallel: true
+      run: echo checked
+      expect:
+        prometheus:
+          url: ${DRILL_PROM_URL}
+          query: max(search_index_queue_depth{env="rehearsal"})
+          compare: lte
+          value: 10

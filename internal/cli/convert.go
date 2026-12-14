@@ -25,6 +25,11 @@ func toReport(sum *engine.Summary) report.Report {
 		RPOObjective: sum.RPOObjective,
 		EvidenceDir:  sum.EvidenceDir,
 	}
+	for _, n := range sum.Notifications {
+		r.Notifications = append(r.Notifications, report.Notification{
+			Name: n.Name, Status: n.Status, HTTPStatus: n.HTTPStatus, Error: n.Error,
+		})
+	}
 	for _, o := range sum.Outcomes {
 		errText := ""
 		if o.Err != nil {
@@ -48,14 +53,14 @@ func toReport(sum *engine.Summary) report.Report {
 // reportFromStore rebuilds a report from persisted history.
 func reportFromStore(run store.Run, steps []store.Step) report.Report {
 	r := report.Report{
-		RunID:      run.ID,
-		DrillName:  run.DrillName,
-		DrillTitle: run.DrillTitle,
-		Status:     run.Status,
-		StartedAt:  run.StartedAt,
-		FinishedAt: run.FinishedAt,
-		RTO:        durationFromMillis(run.RTOMs),
-		RPO:        durationFromMillis(run.RPOMs),
+		RunID:       run.ID,
+		DrillName:   run.DrillName,
+		DrillTitle:  run.DrillTitle,
+		Status:      run.Status,
+		StartedAt:   run.StartedAt,
+		FinishedAt:  run.FinishedAt,
+		RTO:         durationFromMillis(run.RTOMs),
+		RPO:         durationFromMillis(run.RPOMs),
 		EvidenceDir: run.EvidenceDir,
 	}
 	for _, s := range steps {

@@ -3,6 +3,7 @@ package spec
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -134,6 +135,21 @@ func expand(d *Drill, strict bool) error {
 			for k, v := range s.Headers {
 				s.Headers[k] = sub(v)
 			}
+			if s.Expect != nil && s.Expect.Prometheus != nil {
+				s.Expect.Prometheus.URL = sub(s.Expect.Prometheus.URL)
+				s.Expect.Prometheus.Query = sub(s.Expect.Prometheus.Query)
+				for k, v := range s.Expect.Prometheus.Headers {
+					s.Expect.Prometheus.Headers[k] = sub(v)
+				}
+			}
+		}
+	}
+
+	for i := range d.Spec.Notify {
+		n := &d.Spec.Notify[i]
+		n.URL = sub(n.URL)
+		for k, v := range n.Headers {
+			n.Headers[k] = sub(v)
 		}
 	}
 
@@ -167,6 +183,17 @@ func normalize(d *Drill) {
 	}
 	apply(d.Spec.Preflight, PhasePreflight)
 	apply(d.Spec.Steps, PhaseSwitch)
+
+	for i := range d.Spec.Notify {
+		n := &d.Spec.Notify[i]
+		if n.Name != "" {
+			continue
+		}
+		n.Name = "webhook"
+		if u, err := url.Parse(n.URL); err == nil && u.Host != "" {
+			n.Name = u.Host
+		}
+	}
 }
 
 func slug(name string, index int) string {
@@ -219,6 +246,29 @@ func Validate(d *Drill) error {
 
 	if d.Spec.Rollback.Strategy != "reverse" && d.Spec.Rollback.Strategy != "none" {
 		add("spec.rollback.strategy must be \"reverse\" or \"none\", got %q", d.Spec.Rollback.Strategy)
+	}
+
+	for i, n := range d.Spec.Notify {
+		where := fmt.Sprintf("spec.notify[%d]", i)
+		switch {
+		case n.URL == "":
+			add("%s: url is required", where)
+		case strings.HasPrefix(n.URL, "${"):
+			// Static validation cannot know the scheme yet; the expanded
+			// value is checked by the strict parse that a run performs.
+		case !strings.HasPrefix(n.URL, "http://") && !strings.HasPrefix(n.URL, "https://"):
+			add("%s: url must start with http:// or https://", where)
+		}
+		for _, status := range n.On {
+			switch status {
+			case "passed", "failed", "rolled-back", "aborted":
+			default:
+				add("%s: on contains %q, want passed, failed, rolled-back or aborted", where, status)
+			}
+		}
+		if n.Timeout < 0 {
+			add("%s: timeout cannot be negative", where)
+		}
 	}
 
 	for name, t := range d.Spec.Targets {
@@ -311,6 +361,30 @@ func Validate(d *Drill) error {
 			}
 			if s.Parallel && s.Phase != PhaseVerify {
 				add("%s: parallel is only allowed on verify steps, got phase %q", where, s.Phase)
+			}
+			if s.Expect != nil && s.Expect.Prometheus != nil {
+				p := s.Expect.Prometheus
+				if p.URL == "" {
+					add("%s: expect.prometheus requires url", where)
+				} else if !strings.HasPrefix(p.URL, "${") &&
+					!strings.HasPrefix(p.URL, "http://") && !strings.HasPrefix(p.URL, "https://") {
+					add("%s: expect.prometheus.url must start with http:// or https://", where)
+				}
+				if strings.TrimSpace(p.Query) == "" {
+					add("%s: expect.prometheus requires query", where)
+				}
+				if p.Value != nil {
+					switch p.Compare {
+					case "eq", "ne", "gt", "gte", "lt", "lte":
+					case "":
+						add("%s: expect.prometheus.compare is required when value is set (eq, ne, gt, gte, lt, lte)", where)
+					default:
+						add("%s: expect.prometheus.compare must be eq, ne, gt, gte, lt or lte, got %q", where, p.Compare)
+					}
+				}
+				if p.Tolerance < 0 {
+					add("%s: expect.prometheus.tolerance cannot be negative", where)
+				}
 			}
 			if s.Expect != nil && s.Expect.Regex != "" {
 				if _, err := regexp.Compile(s.Expect.Regex); err != nil {

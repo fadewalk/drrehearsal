@@ -94,6 +94,18 @@ type Summary struct {
 	RPOObjective time.Duration
 	Outcomes     []Outcome
 	EvidenceDir  string
+	// Notifications records what was posted where, so "the team was told"
+	// is a fact in the report rather than a hope.
+	Notifications []NotificationResult
+}
+
+// NotificationResult is one webhook delivery attempt.
+type NotificationResult struct {
+	Name       string
+	Target     string
+	Status     string // delivered | failed | skipped
+	HTTPStatus int
+	Error      string
 }
 
 // Passed reports whether the drill met its objectives.
@@ -253,6 +265,8 @@ func (e *Engine) finish(sum *Summary, d *spec.Drill, ev *evidence.Writer) (*Summ
 			return sum, err
 		}
 	}
+
+	e.notify(d, sum, ev, passed, failed, total)
 	return sum, nil
 }
 
@@ -375,7 +389,9 @@ attempts:
 		case execErr != nil:
 			status, stepErr = StatusError, execErr
 		default:
-			if checkErr := assert.Check(s, r); checkErr != nil {
+			if perr := e.collectPrometheus(parent, s, &r); perr != nil {
+				status, stepErr = StatusFailed, perr
+			} else if checkErr := assert.Check(s, r); checkErr != nil {
 				status, stepErr = StatusFailed, checkErr
 			} else {
 				status, stepErr = StatusPassed, nil

@@ -7,13 +7,16 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" driver
+	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver
+	_ "modernc.org/sqlite"             // registers the "sqlite" driver
 )
 
 const schema = `
@@ -50,8 +53,21 @@ CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at DESC);
 `
 
 // Store is the run index.
+//
+// One binary, two backends: a file for a laptop and a PostgreSQL database for
+// a team. The queries below are written with ? placeholders and rebound for
+// PostgreSQL at call time, so the two paths cannot drift apart.
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	bind func(string) string
+}
+
+// Backend names the storage in use, for `list --verbose` style output.
+func (s *Store) Backend() string {
+	if s.bind == nil {
+		return "sqlite"
+	}
+	return "postgres"
 }
 
 // Run is one execution of one drill.
@@ -84,15 +100,20 @@ type Step struct {
 	EvidencePath string    `json:"evidencePath"`
 }
 
-// Open opens or creates the store at path.
-func Open(path string) (*Store, error) {
+// Open opens or creates the store. A postgres:// or postgresql:// DSN goes to
+// PostgreSQL; anything else is treated as a SQLite file path.
+func Open(dsn string) (*Store, error) {
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		return openPostgres(dsn)
+	}
+	path := strings.TrimPrefix(dsn, "sqlite://")
 	if dir := filepath.Dir(path); dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, fmt.Errorf("create store dir: %w", err)
 		}
 	}
-	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
-	db, err := sql.Open("sqlite", dsn)
+	dsnPath := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	db, err := sql.Open("sqlite", dsnPath)
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
@@ -104,14 +125,63 @@ func Open(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// openPostgres connects to a shared run index.
+func openPostgres(dsn string) (*Store, error) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open store: %w", err)
+	}
+	// A team shares one database; ten connections is enough for the handful
+	// of concurrent CLI processes a drill day produces, and small enough that
+	// a forgotten laptop cannot exhaust the server.
+	db.SetMaxOpenConns(10)
+	ctx, cancel := contextWithTimeout(10 * time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("connect to postgres: %w", err)
+	}
+	if _, err := db.Exec(schema); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("init schema: %w", err)
+	}
+	return &Store{db: db, bind: bindPostgres}, nil
+}
+
 // Close releases the database.
 func (s *Store) Close() error { return s.db.Close() }
+
+// sql rebinds the query for the active backend.
+func (s *Store) sql(query string) string {
+	if s.bind == nil {
+		return query
+	}
+	return s.bind(query)
+}
+
+// bindPostgres turns ? placeholders into $1, $2, … which is what
+// database/sql expects from pgx. Every query in this package is a plain
+// statement with no ? inside string literals, so a left-to-right scan is exact.
+func bindPostgres(query string) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range query {
+		if r == '?' {
+			n++
+			b.WriteString("$")
+			b.WriteString(fmt.Sprint(n))
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
 // CreateRun inserts a run in the "running" state.
 func (s *Store) CreateRun(r Run) error {
 	_, err := s.db.Exec(
-		`INSERT INTO runs (id, drill_name, drill_title, status, started_at, evidence_dir)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
+		s.sql(`INSERT INTO runs (id, drill_name, drill_title, status, started_at, evidence_dir)
+		 VALUES (?, ?, ?, ?, ?, ?)`),
 		r.ID, r.DrillName, r.DrillTitle, r.Status, ts(r.StartedAt), r.EvidenceDir,
 	)
 	if err != nil {
@@ -123,8 +193,8 @@ func (s *Store) CreateRun(r Run) error {
 // FinishRun records the outcome and counters.
 func (s *Store) FinishRun(r Run) error {
 	_, err := s.db.Exec(
-		`UPDATE runs SET status=?, finished_at=?, rto_ms=?, rpo_ms=?, total=?, passed=?, failed=?
-		 WHERE id=?`,
+		s.sql(`UPDATE runs SET status=?, finished_at=?, rto_ms=?, rpo_ms=?, total=?, passed=?, failed=?
+		 WHERE id=?`),
 		r.Status, ts(r.FinishedAt), r.RTOMs, r.RPOMs, r.Total, r.Passed, r.Failed, r.ID,
 	)
 	if err != nil {
@@ -136,12 +206,12 @@ func (s *Store) FinishRun(r Run) error {
 // AddStep records one step outcome.
 func (s *Store) AddStep(st Step) error {
 	_, err := s.db.Exec(
-		`INSERT INTO steps (run_id, step_id, phase, target, status, started_at, duration_ms, exit_code, error, evidence_path)
+		s.sql(`INSERT INTO steps (run_id, step_id, phase, target, status, started_at, duration_ms, exit_code, error, evidence_path)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(run_id, step_id) DO UPDATE SET
 		   phase=excluded.phase, target=excluded.target, status=excluded.status,
 		   started_at=excluded.started_at, duration_ms=excluded.duration_ms,
-		   exit_code=excluded.exit_code, error=excluded.error, evidence_path=excluded.evidence_path`,
+		   exit_code=excluded.exit_code, error=excluded.error, evidence_path=excluded.evidence_path`),
 		st.RunID, st.StepID, st.Phase, st.Target, st.Status, ts(st.StartedAt),
 		st.DurationMs, st.ExitCode, st.Error, st.EvidencePath,
 	)
@@ -157,9 +227,9 @@ func (s *Store) ListRuns(limit int) ([]Run, error) {
 		limit = 20
 	}
 	rows, err := s.db.Query(
-		`SELECT id, drill_name, drill_title, status, started_at, finished_at,
+		s.sql(`SELECT id, drill_name, drill_title, status, started_at, finished_at,
 		        rto_ms, rpo_ms, total, passed, failed, evidence_dir
-		 FROM runs ORDER BY started_at DESC LIMIT ?`, limit)
+		 FROM runs ORDER BY started_at DESC LIMIT ?`), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -179,17 +249,17 @@ func (s *Store) ListRuns(limit int) ([]Run, error) {
 // GetRun loads one run by id.
 func (s *Store) GetRun(id string) (Run, error) {
 	row := s.db.QueryRow(
-		`SELECT id, drill_name, drill_title, status, started_at, finished_at,
+		s.sql(`SELECT id, drill_name, drill_title, status, started_at, finished_at,
 		        rto_ms, rpo_ms, total, passed, failed, evidence_dir
-		 FROM runs WHERE id=?`, id)
+		 FROM runs WHERE id=?`), id)
 	return scanRun(row)
 }
 
 // GetSteps loads every step for a run in execution order.
 func (s *Store) GetSteps(runID string) ([]Step, error) {
 	rows, err := s.db.Query(
-		`SELECT run_id, step_id, phase, target, status, started_at, duration_ms, exit_code, error, evidence_path
-		 FROM steps WHERE run_id=? ORDER BY started_at ASC`, runID)
+		s.sql(`SELECT run_id, step_id, phase, target, status, started_at, duration_ms, exit_code, error, evidence_path
+		 FROM steps WHERE run_id=? ORDER BY started_at ASC`), runID)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +295,10 @@ func scanRun(sc scanner) (Run, error) {
 		r.FinishedAt, _ = time.Parse(time.RFC3339Nano, finished)
 	}
 	return r, nil
+}
+
+func contextWithTimeout(d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), d)
 }
 
 func ts(t time.Time) string {

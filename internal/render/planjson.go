@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -31,7 +32,22 @@ type planDoc struct {
 	Rollback   string        `json:"rollbackStrategy"`
 	Targets    []planTarget  `json:"targets"`
 	Steps      []planStep    `json:"steps"`
+	Notify     []planNotify  `json:"notify,omitempty"`
 	Totals     planTotals    `json:"totals"`
+}
+
+type planNotify struct {
+	Name string   `json:"name"`
+	URL  string   `json:"url"`
+	On   []string `json:"on,omitempty"`
+}
+
+type planPrometheus struct {
+	URL       string   `json:"url"`
+	Query     string   `json:"query"`
+	Compare   string   `json:"compare,omitempty"`
+	Value     *float64 `json:"value,omitempty"`
+	Tolerance float64  `json:"tolerance,omitempty"`
 }
 
 type planObjective struct {
@@ -65,6 +81,7 @@ type planStep struct {
 	Expect      map[string]string `json:"expect,omitempty"`
 	MeasureRPO  bool              `json:"measureRpo,omitempty"`
 	HasRollback bool              `json:"hasRollback"`
+	Prometheus  *planPrometheus   `json:"prometheus,omitempty"`
 	Command     string            `json:"command,omitempty"`
 }
 
@@ -77,6 +94,8 @@ type planTotals struct {
 	ApprovalGates int `json:"approvalGates"`
 	HighRisk      int `json:"highRisk"`
 	Parallel      int `json:"parallel"`
+	Webhooks      int `json:"webhooks"`
+	Prometheus    int `json:"prometheus"`
 }
 
 var dsnUserinfo = regexp.MustCompile(`^([a-zA-Z0-9+.-]+)://[^@/]*@`)
@@ -177,6 +196,17 @@ func PlanJSON(d *spec.Drill) (string, error) {
 			if s.Expect != nil {
 				ps.Expect = expectMap(s.Expect)
 			}
+			if s.Expect != nil && s.Expect.Prometheus != nil {
+				pe := s.Expect.Prometheus
+				ps.Prometheus = &planPrometheus{
+					URL:       redactURL(pe.URL),
+					Query:     pe.Query,
+					Compare:   pe.Compare,
+					Value:     pe.Value,
+					Tolerance: pe.Tolerance,
+				}
+				doc.Totals.Prometheus++
+			}
 			ps.MeasureRPO = s.Measure != nil && s.Measure.RPO != ""
 			ps.Command = s.Run
 			if ps.Command == "" {
@@ -204,6 +234,11 @@ func PlanJSON(d *spec.Drill) (string, error) {
 	}
 	add(d.Spec.Preflight)
 	add(d.Spec.Steps)
+
+	for _, n := range d.Spec.Notify {
+		doc.Notify = append(doc.Notify, planNotify{Name: n.Name, URL: redactURL(n.URL), On: n.On})
+		doc.Totals.Webhooks++
+	}
 
 	doc.Totals.Targets = len(d.Spec.Targets)
 	doc.Totals.Preflight = len(d.Spec.Preflight)
@@ -253,6 +288,19 @@ func redactDSN(dsn string) string {
 		return ""
 	}
 	return dsnUserinfo.ReplaceAllString(dsn, "$1://<credentials>@")
+}
+
+// redactURL drops userinfo and the query string, which is where webhook
+// tokens and API keys usually hide.
+func redactURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "<invalid-url>"
+	}
+	u.User = nil
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String()
 }
 
 func duration(d time.Duration) string {

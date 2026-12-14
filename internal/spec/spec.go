@@ -70,6 +70,22 @@ type Spec struct {
 	Preflight  []Step            `yaml:"preflight" json:"preflight"`
 	Steps      []Step            `yaml:"steps" json:"steps"`
 	Rollback   Rollback          `yaml:"rollback" json:"rollback"`
+	// Notify posts the run summary to chat or a ticket system when the drill
+	// reaches a terminal state. It is outbound only: a delivery failure never
+	// changes the outcome of the drill itself.
+	Notify []Notification `yaml:"notify" json:"notify"`
+}
+
+// Notification is one webhook target.
+type Notification struct {
+	// Name is what the operator sees in the report. Defaults to the URL host.
+	Name string `yaml:"name" json:"name"`
+	URL  string `yaml:"url" json:"url"`
+	// On lists the terminal statuses that trigger the post: passed, failed,
+	// rolled-back, aborted. Empty means every terminal status.
+	On      []string          `yaml:"on" json:"on"`
+	Headers map[string]string `yaml:"headers" json:"headers"`
+	Timeout Duration          `yaml:"timeout" json:"timeout"`
 }
 
 // Target is an addressable endpoint. The Executor field decides how every
@@ -184,6 +200,29 @@ type Expect struct {
 	Regex string `yaml:"regex" json:"regex"`
 	// JSON field expectations, addressed with dotted paths like $.db.primary.
 	JSONPath map[string]string `yaml:"jsonPath" json:"jsonPath"`
+	// Prometheus asks the monitoring system for the current value of an
+	// expression and compares it numerically. PromQL is evaluated by
+	// Prometheus, not by this tool: the engine fetches one sample and applies
+	// the comparison, which keeps the assertion honest without pretending to
+	// be a PromQL engine.
+	Prometheus *PrometheusExpect `yaml:"prometheus" json:"prometheus"`
+}
+
+// PrometheusExpect is a numeric assertion against a Prometheus query.
+type PrometheusExpect struct {
+	// URL is the API base, e.g. http://prometheus:9090. A full
+	// /api/v1/query endpoint is also accepted.
+	URL string `yaml:"url" json:"url"`
+	// Query is the PromQL expression.
+	Query string `yaml:"query" json:"query"`
+	// Compare is eq, ne, gt, gte, lt or lte.
+	Compare string `yaml:"compare" json:"compare"`
+	// Value is the threshold. Empty means "the query must return a sample".
+	Value *float64 `yaml:"value" json:"value"`
+	// Tolerance widens equality comparisons, for float noise.
+	Tolerance float64           `yaml:"tolerance" json:"tolerance"`
+	Headers   map[string]string `yaml:"headers" json:"headers"`
+	Timeout   Duration          `yaml:"timeout" json:"timeout"`
 }
 
 // Measure extracts a numeric observation from a step's output.

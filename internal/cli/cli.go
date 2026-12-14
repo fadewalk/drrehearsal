@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/fadewalk/drrehearsal/internal/diff"
 	"github.com/fadewalk/drrehearsal/internal/engine"
 	"github.com/fadewalk/drrehearsal/internal/executor"
 	"github.com/fadewalk/drrehearsal/internal/render"
@@ -28,8 +29,18 @@ var Version = "dev"
 
 type globalOptions struct {
 	dbPath      string
+	storeDSN    string
 	evidenceDir string
 	yes         bool
+}
+
+// storeTarget is the DSN the commands hand to store.Open: a PostgreSQL URL
+// when --store is set, otherwise the local SQLite file.
+func (g *globalOptions) storeTarget() string {
+	if g.storeDSN != "" {
+		return g.storeDSN
+	}
+	return g.dbPath
 }
 
 // Execute runs the CLI and returns a process exit code.
@@ -49,7 +60,8 @@ SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
 		Version:       Version,
 	}
 
-	root.PersistentFlags().StringVar(&g.dbPath, "db", defaultDB(), "run index database")
+	root.PersistentFlags().StringVar(&g.dbPath, "db", defaultDB(), "run index database (SQLite file)")
+	root.PersistentFlags().StringVar(&g.storeDSN, "store", defaultStore(), "run index DSN; overrides --db (postgres://… for a shared index)")
 	root.PersistentFlags().StringVar(&g.evidenceDir, "evidence-dir", defaultEvidenceDir(), "evidence output directory")
 	root.PersistentFlags().BoolVarP(&g.yes, "yes", "y", false, "auto-approve every gate (non-interactive)")
 
@@ -60,6 +72,7 @@ SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
 		newListCmd(&g),
 		newReportCmd(&g),
 		newVerifyCmd(&g),
+		newDiffCmd(&g),
 		newExecutorCmd(),
 		newVersionCmd(),
 	)
@@ -72,8 +85,8 @@ SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
 	return 0
 }
 
-func openStore(path string) (*store.Store, error) {
-	return store.Open(path)
+func openStore(g *globalOptions) (*store.Store, error) {
+	return store.Open(g.storeTarget())
 }
 
 func newValidateCmd() *cobra.Command {
@@ -164,7 +177,7 @@ the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
 				return err
 			}
 
-			st, err := openStore(g.dbPath)
+			st, err := openStore(g)
 			if err != nil {
 				return err
 			}
@@ -213,7 +226,7 @@ func newListCmd(g *globalOptions) *cobra.Command {
 		Use:   "list",
 		Short: "List recent runs",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			st, err := openStore(g.dbPath)
+			st, err := openStore(g)
 			if err != nil {
 				return err
 			}
@@ -224,7 +237,7 @@ func newListCmd(g *globalOptions) *cobra.Command {
 				return err
 			}
 			if len(runs) == 0 {
-				fmt.Println("no runs yet")
+				fmt.Printf("no runs yet  (%s)\n", st.Backend())
 				return nil
 			}
 			fmt.Printf("%s %s %s %s %s\n",
@@ -260,12 +273,12 @@ func newReportCmd(g *globalOptions) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {
-				return fmt.Errorf("--list is not implemented; use `drdrrehearsal list`")
+				return fmt.Errorf("--list is not implemented; use `drrehearsal list`")
 			}
 			if len(args) == 0 {
-				return errors.New("run id is required (see `drdrrehearsal list`)")
+				return errors.New("run id is required (see `drrehearsal list`)")
 			}
-			st, err := openStore(g.dbPath)
+			st, err := openStore(g)
 			if err != nil {
 				return err
 			}
@@ -321,6 +334,73 @@ func newVerifyCmd(g *globalOptions) *cobra.Command {
 	}
 }
 
+func newDiffCmd(g *globalOptions) *cobra.Command {
+	var (
+		format   string
+		failOnRg bool
+	)
+	cmd := &cobra.Command{
+		Use:   "diff <run-a> <run-b>",
+		Short: "Compare two runs: what got slower, what changed status",
+		Long: `Compare two runs of the same drill, step by step.
+
+A drill that passes twice still has a story: which step drifted, which
+assertion started flapping, whether the retry budget is being spent. The
+command reads the run index, not the evidence directories, so it works
+from a laptop against a shared PostgreSQL index.
+
+--fail-on-regression turns the comparison into a gate: exit status 1 when a
+step got materially slower, changed status for the worse, or appeared.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			st, err := openStore(g)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+
+			a, err := st.GetRun(args[0])
+			if err != nil {
+				return fmt.Errorf("run %s: %w", args[0], err)
+			}
+			b, err := st.GetRun(args[1])
+			if err != nil {
+				return fmt.Errorf("run %s: %w", args[1], err)
+			}
+			aSteps, err := st.GetSteps(args[0])
+			if err != nil {
+				return err
+			}
+			bSteps, err := st.GetSteps(args[1])
+			if err != nil {
+				return err
+			}
+
+			res := diff.Compare(a, b, aSteps, bSteps)
+			switch format {
+			case "", "text":
+				if err := diff.WriteText(os.Stdout, res); err != nil {
+					return err
+				}
+			case "json":
+				if err := diff.WriteJSON(os.Stdout, res); err != nil {
+					return err
+				}
+			default:
+				return fmt.Errorf("unknown format %q: use text or json", format)
+			}
+
+			if failOnRg && res.Regressions > 0 {
+				return fmt.Errorf("%d regressions between %s and %s", res.Regressions, args[0], args[1])
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&format, "format", "text", "output format: text or json")
+	cmd.Flags().BoolVar(&failOnRg, "fail-on-regression", false, "exit 1 when a step regresses")
+	return cmd
+}
+
 func newExecutorCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "executors",
@@ -346,6 +426,13 @@ func newVersionCmd() *cobra.Command {
 
 func defaultDB() string {
 	return filepath.Join(homeDir(), ".drrehearsal", "rehearsal.db")
+}
+
+func defaultStore() string {
+	if dsn := os.Getenv("DRREHEARSAL_STORE"); dsn != "" {
+		return dsn
+	}
+	return ""
 }
 
 func defaultEvidenceDir() string {

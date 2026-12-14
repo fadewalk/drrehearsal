@@ -339,6 +339,13 @@ func expectSummary(e *spec.Expect) string {
 	if e.Regex != "" {
 		parts = append(parts, "regex "+e.Regex)
 	}
+	if e.Prometheus != nil {
+		summary := "prom " + e.Prometheus.Query
+		if e.Prometheus.Value != nil {
+			summary += fmt.Sprintf(" %s %g", e.Prometheus.Compare, *e.Prometheus.Value)
+		}
+		parts = append(parts, summary)
+	}
 	if len(e.JSONPath) > 0 {
 		keys := make([]string, 0, len(e.JSONPath))
 		for k := range e.JSONPath {

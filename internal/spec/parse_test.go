@@ -106,3 +106,48 @@ func TestValidateMeasureRegexNeedsOneGroup(t *testing.T) {
 		t.Fatal("expected an error for two capture groups")
 	}
 }
+
+func TestValidateNotifyURL(t *testing.T) {
+	src := strings.Replace(minimal, "spec:", `spec:
+  notify:
+    - name: chat
+      url: hooks.example.com/drill`, 1)
+	_, err := Parse([]byte(src))
+	if err == nil || !strings.Contains(err.Error(), "http://") {
+		t.Fatalf("got %v, want a complaint about the URL scheme", err)
+	}
+}
+
+func TestValidateNotifyOnStatus(t *testing.T) {
+	src := strings.Replace(minimal, "spec:", `spec:
+  notify:
+    - url: https://hooks.example.com/drill
+      on: [passed, maybe]`, 1)
+	_, err := Parse([]byte(src))
+	if err == nil || !strings.Contains(err.Error(), "on contains") {
+		t.Fatalf("got %v, want a complaint about an unknown status", err)
+	}
+}
+
+func TestValidatePrometheusNeedsCompareWithValue(t *testing.T) {
+	src := strings.Replace(minimal,
+		"run: echo hi",
+		"run: echo hi\n      expect:\n        prometheus:\n          url: http://prom:9090\n          query: up\n          value: 1", 1)
+	_, err := Parse([]byte(src))
+	if err == nil || !strings.Contains(err.Error(), "compare is required") {
+		t.Fatalf("got %v, want a complaint about the missing comparison", err)
+	}
+}
+
+func TestNotifyNameDefaultsToHost(t *testing.T) {
+	src := strings.Replace(minimal, "spec:", `spec:
+  notify:
+    - url: https://hooks.example.com/services/T000/B000?token=abc`, 1)
+	d, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if got := d.Spec.Notify[0].Name; got != "hooks.example.com" {
+		t.Fatalf("name = %q, want the host", got)
+	}
+}

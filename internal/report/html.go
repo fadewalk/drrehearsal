@@ -97,10 +97,27 @@ const htmlSource = `<!DOCTYPE html>
     </tbody>
   </table>
 
+  {{if .Notifications}}
+  <table style="margin-top:28px">
+    <thead>
+      <tr><th>Notification</th><th>Status</th><th>HTTP</th></tr>
+    </thead>
+    <tbody>
+    {{range .Notifications}}
+      <tr>
+        <td>{{.Name}}{{if .Error}}<div class="err-text">{{.Error}}</div>{{end}}</td>
+        <td><span class="pill {{notifyC .Status}}">{{.Status}}</span></td>
+        <td class="num">{{if .HTTPStatus}}{{.HTTPStatus}}{{else}}-{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+
   <footer>
     Evidence chain: <code>{{.EvidenceDir}}</code><br>
     Each step is an immutable record with a SHA-256 digest chained to the previous record.
-    Verify with <code>drdrrehearsal verify {{.RunID}}</code>.
+    Verify with <code>drrehearsal verify {{.RunID}}</code>.
   </footer>
 </div>
 </body>

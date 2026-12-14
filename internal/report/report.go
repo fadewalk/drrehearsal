@@ -28,6 +28,17 @@ type Report struct {
 	RPOObjective time.Duration
 	EvidenceDir  string
 	Steps        []Step
+	// Notifications records outbound delivery: the report should show
+	// whether the channel was actually told, not assume it.
+	Notifications []Notification
+}
+
+// Notification is one webhook delivery shown in the report.
+type Notification struct {
+	Name       string
+	Status     string
+	HTTPStatus int
+	Error      string
 }
 
 // Step is one row of the report.
@@ -113,6 +124,16 @@ func WriteText(w io.Writer, r Report) error {
 	fmt.Fprintf(w, "RPO       %s%s\n", fmtDurationOpt(r.RPO), objectiveNote(r.RPO, r.RPOObjective, true))
 	fmt.Fprintf(w, "steps     %s passed\n", r.PassRate())
 	fmt.Fprintf(w, "evidence  %s\n", r.EvidenceDir)
+	for _, n := range r.Notifications {
+		line := fmt.Sprintf("notify    %s  %s", n.Name, n.Status)
+		if n.HTTPStatus != 0 {
+			line += fmt.Sprintf("  (%d)", n.HTTPStatus)
+		}
+		if n.Error != "" {
+			line += "  " + n.Error
+		}
+		fmt.Fprintln(w, line)
+	}
 	fmt.Fprintf(w, "%s\n", strings.Repeat("─", 72))
 
 	if len(r.Steps) > 0 {
@@ -146,11 +167,25 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"metricV": metricClass,
 	"time":    func(t time.Time) string { return t.Format("2006-01-02 15:04:05") },
 	"inc":     func(i int) int { return i + 1 },
+	"notifyC": notifyClass,
 }).Parse(htmlSource))
 
 // WriteHTML renders a self-contained HTML document with no external assets.
 func WriteHTML(w io.Writer, r Report) error {
 	return htmlTemplate.Execute(w, r)
+}
+
+// notifyClass maps a delivery status onto the shared CSS classes.
+func notifyClass(s string) string {
+	switch s {
+	case "delivered":
+		return "ok"
+	case "failed":
+		return "bad"
+	case "skipped":
+		return "skip"
+	}
+	return ""
 }
 
 func fmtDuration(d time.Duration) string {
