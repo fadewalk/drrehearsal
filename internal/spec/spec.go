@@ -140,14 +140,18 @@ type Objectives struct {
 // call, a SQL statement or a human confirmation; the target's executor decides
 // which fields matter.
 type Step struct {
-	ID          string   `yaml:"id" json:"id"`
-	Name        string   `yaml:"name" json:"name"`
-	Description string   `yaml:"description" json:"description"`
-	Target      string   `yaml:"target" json:"target"`
-	Phase       string   `yaml:"phase" json:"phase"`
-	Risk        string   `yaml:"risk" json:"risk"`
-	Approval    bool     `yaml:"approval" json:"approval"`
-	Timeout     Duration `yaml:"timeout" json:"timeout"`
+	ID          string `yaml:"id" json:"id"`
+	Name        string `yaml:"name" json:"name"`
+	Description string `yaml:"description" json:"description"`
+	Target      string `yaml:"target" json:"target"`
+	Phase       string `yaml:"phase" json:"phase"`
+	Risk        string `yaml:"risk" json:"risk"`
+	Approval    bool   `yaml:"approval" json:"approval"`
+	// RequiredApprovals is how many distinct people must sign off before the
+	// step runs. Zero means one when Approval is true; 2+ is for changes that
+	// no single person is allowed to make alone.
+	RequiredApprovals int      `yaml:"requiredApprovals" json:"requiredApprovals,omitempty"`
+	Timeout           Duration `yaml:"timeout" json:"timeout"`
 
 	// Command style (exec.local, exec.ssh, exec.sql).
 	Run string `yaml:"run" json:"run"`

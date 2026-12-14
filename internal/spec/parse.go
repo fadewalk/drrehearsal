@@ -362,6 +362,12 @@ func Validate(d *Drill) error {
 			if s.Parallel && s.Phase != PhaseVerify {
 				add("%s: parallel is only allowed on verify steps, got phase %q", where, s.Phase)
 			}
+			if s.RequiredApprovals < 0 {
+				add("%s: requiredApprovals cannot be negative", where)
+			}
+			if s.RequiredApprovals > 0 && !s.Approval {
+				add("%s: requiredApprovals needs approval: true", where)
+			}
 			if s.Expect != nil && s.Expect.Prometheus != nil {
 				p := s.Expect.Prometheus
 				if p.URL == "" {

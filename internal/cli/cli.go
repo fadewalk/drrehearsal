@@ -32,6 +32,7 @@ type globalOptions struct {
 	storeDSN    string
 	evidenceDir string
 	yes         bool
+	approvers   []string
 }
 
 // storeTarget is the DSN the commands hand to store.Open: a PostgreSQL URL
@@ -64,6 +65,7 @@ SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
 	root.PersistentFlags().StringVar(&g.storeDSN, "store", defaultStore(), "run index DSN; overrides --db (postgres://… for a shared index)")
 	root.PersistentFlags().StringVar(&g.evidenceDir, "evidence-dir", defaultEvidenceDir(), "evidence output directory")
 	root.PersistentFlags().BoolVarP(&g.yes, "yes", "y", false, "auto-approve every gate (non-interactive)")
+	root.PersistentFlags().StringSliceVar(&g.approvers, "approver", nil, "names to offer at approval gates, in order (repeatable, comma-separated)")
 
 	root.AddCommand(
 		newValidateCmd(),
@@ -73,6 +75,10 @@ SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
 		newReportCmd(&g),
 		newVerifyCmd(&g),
 		newDiffCmd(&g),
+		newExportCmd(&g),
+		newKeygenCmd(),
+		newSignCmd(&g),
+		newServeCmd(&g),
 		newExecutorCmd(),
 		newVersionCmd(),
 	)
@@ -194,6 +200,7 @@ the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
 				DryRun:       dryRun,
 				AutoApprove:  g.yes,
 				MaxParallel:  maxParallel,
+				Approve:      terminalApprover(g.approvers),
 			})
 
 			sum, err := e.Run(ctx, d)
@@ -316,10 +323,16 @@ func newReportCmd(g *globalOptions) *cobra.Command {
 }
 
 func newVerifyCmd(g *globalOptions) *cobra.Command {
-	return &cobra.Command{
+	var pub string
+	cmd := &cobra.Command{
 		Use:   "verify <run-id>",
-		Short: "Re-hash the evidence chain and detect tampering",
-		Args:  cobra.ExactArgs(1),
+		Short: "Re-hash the evidence chain and check its signature",
+		Long: `Re-hash every record and check the chain.
+
+If the run was signed, the signature is checked as well. Without --pub the
+embedded key is used, which proves the file is self-consistent but not who
+produced it; pass the public key you trust to make that claim.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := filepath.Join(g.evidenceDir, args[0])
 			if _, err := os.Stat(dir); err != nil {
@@ -329,9 +342,16 @@ func newVerifyCmd(g *globalOptions) *cobra.Command {
 				return err
 			}
 			fmt.Printf("ok  evidence chain intact  %s\n", dir)
+			var b strings.Builder
+			if err := verifySignature(dir, pub, &b); err != nil {
+				return err
+			}
+			fmt.Print(b.String())
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&pub, "pub", "", "public key to verify the signature against")
+	return cmd
 }
 
 func newDiffCmd(g *globalOptions) *cobra.Command {

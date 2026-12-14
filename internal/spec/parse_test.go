@@ -151,3 +151,21 @@ func TestNotifyNameDefaultsToHost(t *testing.T) {
 		t.Fatalf("name = %q, want the host", got)
 	}
 }
+
+func TestRequiredApprovalsNeedsApprovalFlag(t *testing.T) {
+	src := strings.Replace(minimal, "run: echo hi", "run: echo hi\n      requiredApprovals: 2", 1)
+	_, err := Parse([]byte(src))
+	if err == nil || !strings.Contains(err.Error(), "requiredApprovals needs approval") {
+		t.Fatalf("got %v, want a complaint about requiredApprovals without approval", err)
+	}
+
+	src = strings.Replace(minimal, "run: echo hi",
+		"run: echo hi\n      approval: true\n      requiredApprovals: 2", 1)
+	d, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("parse valid: %v", err)
+	}
+	if got := d.Spec.Steps[0].RequiredApprovals; got != 2 {
+		t.Fatalf("requiredApprovals = %d, want 2", got)
+	}
+}

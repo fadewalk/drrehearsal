@@ -52,31 +52,14 @@ func toReport(sum *engine.Summary) report.Report {
 
 // reportFromStore rebuilds a report from persisted history.
 func reportFromStore(run store.Run, steps []store.Step) report.Report {
-	r := report.Report{
-		RunID:       run.ID,
-		DrillName:   run.DrillName,
-		DrillTitle:  run.DrillTitle,
-		Status:      run.Status,
-		StartedAt:   run.StartedAt,
-		FinishedAt:  run.FinishedAt,
-		RTO:         durationFromMillis(run.RTOMs),
-		RPO:         durationFromMillis(run.RPOMs),
-		EvidenceDir: run.EvidenceDir,
+	return report.FromStore(run, steps)
+}
+
+func durationFromMillis(ms int64) time.Duration {
+	if ms < 0 {
+		return -1
 	}
-	for _, s := range steps {
-		r.Steps = append(r.Steps, report.Step{
-			ID:       s.StepID,
-			Name:     s.StepID,
-			Phase:    s.Phase,
-			Target:   s.Target,
-			Status:   s.Status,
-			Duration: durationFromMillis(s.DurationMs),
-			ExitCode: s.ExitCode,
-			Error:    s.Error,
-			Evidence: s.EvidencePath,
-		})
-	}
-	return r
+	return time.Duration(ms) * time.Millisecond
 }
 
 // targetLabel renders a target the way an operator thinks about it: the
@@ -104,13 +87,4 @@ func targetLabel(t spec.Target) string {
 
 func evidenceVerify(dir string) error {
 	return evidence.Verify(dir)
-}
-
-// durationFromMillis converts stored milliseconds back to a duration.
-// A negative value means "not measured" and is preserved.
-func durationFromMillis(ms int64) time.Duration {
-	if ms < 0 {
-		return -1
-	}
-	return time.Duration(ms) * time.Millisecond
 }

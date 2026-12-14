@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fadewalk/drrehearsal/internal/store"
 	"github.com/fadewalk/drrehearsal/internal/text"
 )
 
@@ -55,6 +56,46 @@ type Step struct {
 }
 
 // Title returns the human name of the drill.
+// FromStore rebuilds a report from the index. Notifications are not in the
+// index: they live in the evidence records, which is where an auditor looks
+// when the question is "was anyone told?".
+func FromStore(run store.Run, steps []store.Step) Report {
+	r := Report{
+		RunID:       run.ID,
+		DrillName:   run.DrillName,
+		DrillTitle:  run.DrillTitle,
+		Status:      run.Status,
+		StartedAt:   run.StartedAt,
+		FinishedAt:  run.FinishedAt,
+		RTO:         msToDuration(run.RTOMs),
+		RPO:         msToDuration(run.RPOMs),
+		EvidenceDir: run.EvidenceDir,
+	}
+	for _, s := range steps {
+		r.Steps = append(r.Steps, Step{
+			ID:       s.StepID,
+			Name:     s.StepID,
+			Phase:    s.Phase,
+			Target:   s.Target,
+			Status:   s.Status,
+			Duration: msToDuration(s.DurationMs),
+			ExitCode: s.ExitCode,
+			Error:    s.Error,
+			Evidence: s.EvidencePath,
+		})
+	}
+	return r
+}
+
+// msToDuration keeps the "not measured" sentinel (-1) intact instead of
+// turning it into one negative millisecond.
+func msToDuration(ms int64) time.Duration {
+	if ms < 0 {
+		return -1
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
 func (r Report) Title() string {
 	if r.DrillTitle != "" {
 		return fmt.Sprintf("%s (%s)", r.DrillName, r.DrillTitle)

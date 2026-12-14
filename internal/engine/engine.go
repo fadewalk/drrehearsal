@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -47,7 +48,14 @@ type Options struct {
 	// Zero means 4: enough to overlap a handful of probes without turning
 	// a drill into a load test against production.
 	MaxParallel int
+	// Approve collects one approval for an approval gate. Nil falls back to a
+	// terminal yes/no prompt and the name "operator".
+	Approve Approver
 }
+
+// Approver asks one person to sign off. index and total are 1-based, so a
+// caller can prompt "2 of 3".
+type Approver func(s spec.Step, index, total int) (name string, ok bool, err error)
 
 // Engine runs drills.
 type Engine struct {
@@ -78,6 +86,14 @@ type Outcome struct {
 	MeasuredRPO time.Duration
 	// Attempts is how many times the step ran. 1 for the common case.
 	Attempts int
+	// Approvals records who signed off before the step ran.
+	Approvals []Approval
+}
+
+// Approval is one person's sign-off on a gate.
+type Approval struct {
+	By string
+	At time.Time
 }
 
 // Summary is the result of a run.
@@ -325,20 +341,42 @@ func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, t
 	label := fmt.Sprintf("[%s] %s", s.Phase, s.Name)
 
 	if s.Approval && !executor.AutoApprove(parent) && s.Risk != spec.RiskLow {
-		fmt.Fprintf(out, "  %s approval required (%s risk)\n", text.Pad(label, 46), s.Risk)
-		ok, err := executor.Confirm("Proceed with: " + s.Name + "?")
-		if err != nil {
-			outcome.Status = StatusError
-			outcome.Err = err
-			e.record(ev, runID, outcome)
-			return outcome
+		required := s.RequiredApprovals
+		if required < 1 {
+			required = 1
 		}
-		if !ok {
-			outcome.Status = StatusSkipped
-			outcome.Err = fmt.Errorf("declined by operator")
-			fmt.Fprintf(out, "  %s skipped (declined)\n", text.Pad(label, 46))
-			e.record(ev, runID, outcome)
-			return outcome
+		fmt.Fprintf(out, "  %s approval required (%s risk, %d %s)\n",
+			text.Pad(label, 46), s.Risk, required, plural(required, "person", "people"))
+		seen := map[string]bool{}
+		for i := 1; i <= required; i++ {
+			name, ok, err := e.approve(s, i, required)
+			if err != nil {
+				outcome.Status = StatusError
+				outcome.Err = err
+				e.record(ev, runID, outcome)
+				return outcome
+			}
+			if !ok {
+				outcome.Status = StatusSkipped
+				outcome.Err = errors.New("declined by operator")
+				fmt.Fprintf(out, "  %s skipped (declined)\n", text.Pad(label, 46))
+				e.record(ev, runID, outcome)
+				return outcome
+			}
+			if name == "" {
+				name = "operator"
+			}
+			if seen[name] {
+				// Two entries from one person is one approval wearing a
+				// disguise; recording it as two would falsify the record.
+				outcome.Status = StatusError
+				outcome.Err = fmt.Errorf("approval %d/%d: %q already approved this step; approvers must be distinct", i, required, name)
+				e.record(ev, runID, outcome)
+				return outcome
+			}
+			seen[name] = true
+			outcome.Approvals = append(outcome.Approvals, Approval{By: name, At: time.Now()})
+			fmt.Fprintf(out, "  %s approved by %s (%d/%d)\n", text.Pad(label, 46), name, i, required)
 		}
 	}
 
@@ -434,6 +472,23 @@ attempts:
 	return outcome
 }
 
+// approve collects one sign-off, falling back to the terminal when the caller
+// did not supply an Approver.
+func (e *Engine) approve(s spec.Step, i, n int) (string, bool, error) {
+	if e.opts.Approve != nil {
+		return e.opts.Approve(s, i, n)
+	}
+	ok, err := executor.Confirm(fmt.Sprintf("Approval %d/%d for %q", i, n, s.Name))
+	return "operator", ok, err
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // brief keeps a retry line readable: the first line of the error, truncated.
 func brief(err error) string {
 	if err == nil {
@@ -450,7 +505,20 @@ func brief(err error) string {
 }
 
 func (e *Engine) record(ev *evidence.Writer, runID string, out Outcome) {
-	path, err := ev.Append(out.Step, out.Target, out.Result, out.Status, out.Err)
+	res := out.Result
+	if len(out.Approvals) > 0 {
+		meta := make(map[string]string, len(res.Meta)+2*len(out.Approvals)+1)
+		for k, v := range res.Meta {
+			meta[k] = v
+		}
+		meta["approvals"] = fmt.Sprintf("%d", len(out.Approvals))
+		for i, a := range out.Approvals {
+			meta[fmt.Sprintf("approval.%d.by", i+1)] = a.By
+			meta[fmt.Sprintf("approval.%d.at", i+1)] = a.At.UTC().Format(time.RFC3339)
+		}
+		res.Meta = meta
+	}
+	path, err := ev.Append(out.Step, out.Target, res, out.Status, out.Err)
 	if err != nil {
 		fmt.Fprintf(e.opts.Out, "  ! evidence write failed: %v\n", err)
 	}

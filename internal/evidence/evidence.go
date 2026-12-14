@@ -150,6 +150,41 @@ func Verify(dir string) error {
 	return nil
 }
 
+// Head summarises a chain: how many records, the last hash, and the drill.
+//
+// Callers that anchor a chain (signatures, exports) need the tail, because
+// Verify alone cannot tell a shortened chain from a complete one.
+func Head(dir string) (int, string, string, error) {
+	entries, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		return 0, "", "", err
+	}
+	if len(entries) == 0 {
+		return 0, "", "", nil
+	}
+	first, err := readRecord(entries[0])
+	if err != nil {
+		return 0, "", "", err
+	}
+	last, err := readRecord(entries[len(entries)-1])
+	if err != nil {
+		return 0, "", "", err
+	}
+	return len(entries), last.Hash, first.DrillName, nil
+}
+
+func readRecord(path string) (Record, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Record{}, err
+	}
+	var rec Record
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return Record{}, fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	return rec, nil
+}
+
 // digest hashes the record with its own Hash field cleared.
 func digest(rec Record) (string, error) {
 	rec.Hash = ""

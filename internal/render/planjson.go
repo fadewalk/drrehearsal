@@ -73,6 +73,7 @@ type planStep struct {
 	Target      string            `json:"target"`
 	Risk        string            `json:"risk"`
 	Approval    bool              `json:"approval"`
+	Approvals   int               `json:"approvals,omitempty"`
 	Timeout     string            `json:"timeout,omitempty"`
 	Parallel    bool              `json:"parallel,omitempty"`
 	Idempotent  bool              `json:"idempotent,omitempty"`
@@ -92,6 +93,7 @@ type planTotals struct {
 	Switch        int `json:"switch"`
 	Verify        int `json:"verify"`
 	ApprovalGates int `json:"approvalGates"`
+	Approvals     int `json:"approvals"`
 	HighRisk      int `json:"highRisk"`
 	Parallel      int `json:"parallel"`
 	Webhooks      int `json:"webhooks"`
@@ -182,6 +184,7 @@ func PlanJSON(d *spec.Drill) (string, error) {
 				Target:      s.Target,
 				Risk:        s.Risk,
 				Approval:    s.Approval,
+				Approvals:   s.RequiredApprovals,
 				Parallel:    s.Parallel,
 				Idempotent:  s.Idempotent,
 				Retries:     s.Retries,
@@ -223,6 +226,7 @@ func PlanJSON(d *spec.Drill) (string, error) {
 			}
 			if s.Approval {
 				doc.Totals.ApprovalGates++
+				doc.Totals.Approvals += max(1, s.RequiredApprovals)
 			}
 			if s.Risk == spec.RiskHigh {
 				doc.Totals.HighRisk++

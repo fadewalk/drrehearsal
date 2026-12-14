@@ -1,0 +1,52 @@
+# Two people, two names, one change.
+#
+# This is the shape of a production change window: the person who proposes the
+# switch is not the person who approves it, and the record says both. Run it
+# interactively; the tool asks for a name at each gate.
+#
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: two-person-rule
+  title: 双人复核的主备切换
+  description: 高风险切换需要两位不同的人签字，签完才执行，签字落进证据链。
+  owner: sre
+  tags: [approval, change-management]
+
+spec:
+  targets:
+    app:
+      executor: local
+      description: 演练机上模拟的应用节点
+
+  objectives:
+    rto: 60s
+    rpo: 2s
+
+  preflight:
+    - id: node-awake
+      name: 节点可执行命令
+      target: app
+      run: echo awake
+      expect:
+        contains: awake
+
+  steps:
+    - id: promote-standby
+      name: 提升备节点
+      target: app
+      phase: switch
+      risk: high
+      approval: true
+      requiredApprovals: 2
+      run: echo promoted
+      rollback: echo demoted
+
+    - id: serving
+      name: 确认已在服务
+      target: app
+      phase: verify
+      run: echo 200
+      expect:
+        equals: "200"
