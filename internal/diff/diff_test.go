@@ -113,3 +113,22 @@ func TestWriteJSONShape(t *testing.T) {
 		}
 	}
 }
+
+func TestSignedKeepsSubSecondDeltasReadable(t *testing.T) {
+	cases := []struct {
+		d    time.Duration
+		want string
+	}{
+		{0, "0s"},
+		{40 * time.Millisecond, "+40ms"},
+		{-40 * time.Millisecond, "-40ms"},
+		{999 * time.Millisecond, "+999ms"},
+		{1200 * time.Millisecond, "+1.2s"},
+		{-3 * time.Second, "-3s"},
+	}
+	for _, c := range cases {
+		if got := signed(c.d); got != c.want {
+			t.Errorf("signed(%v) = %q, want %q", c.d, got, c.want)
+		}
+	}
+}

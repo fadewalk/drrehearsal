@@ -204,6 +204,11 @@ func signed(d time.Duration) string {
 		sign = "-"
 		d = -d
 	}
+	if d < time.Second {
+		// Rounded to 100ms above, 40ms would print as -0s, which reads
+		// like a mistake in the tool rather than a fast step.
+		return sign + fmt.Sprintf("%dms", d.Milliseconds())
+	}
 	return sign + d.Round(100*time.Millisecond).String()
 }
 

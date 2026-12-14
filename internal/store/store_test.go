@@ -1,6 +1,7 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -98,5 +99,21 @@ func TestOpenRejectsBadPostgres(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "postgres") && !strings.Contains(err.Error(), "connect") {
 		t.Fatalf("error should mention the connection: %v", err)
+	}
+}
+
+func TestOpenAcceptsSQLiteScheme(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.db")
+	s, err := Open("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("Open(sqlite://): %v", err)
+	}
+	defer s.Close()
+
+	if got := s.Backend(); got != "sqlite" {
+		t.Fatalf("backend = %q, want sqlite", got)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("database file was not created at %s: %v", path, err)
 	}
 }
