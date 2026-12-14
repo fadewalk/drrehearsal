@@ -86,6 +86,15 @@ type Target struct {
 	Password       string `yaml:"password" json:"password"`
 	PrivateKeyFile string `yaml:"privateKeyFile" json:"privateKeyFile"`
 
+	// Host key policy. Empty KnownHostsFile means ~/.ssh/known_hosts, which
+	// is what an operator's own shell already trusts. A host that is not in
+	// the file is refused, not silently accepted.
+	KnownHostsFile     string `yaml:"knownHostsFile" json:"knownHostsFile"`
+	HostKeyFingerprint string `yaml:"hostKeyFingerprint" json:"hostKeyFingerprint"`
+	// InsecureSkipHostKey disables the check. It exists for lab clusters
+	// that are rebuilt hourly; using it is recorded in the evidence.
+	InsecureSkipHostKey bool `yaml:"insecureSkipHostKey" json:"insecureSkipHostKey"`
+
 	// exec.http
 	BaseURL string            `yaml:"baseURL" json:"baseURL"`
 	Headers map[string]string `yaml:"headers" json:"headers"`
@@ -97,6 +106,12 @@ type Target struct {
 	// exec.local
 	WorkDir string            `yaml:"workDir" json:"workDir"`
 	Env     map[string]string `yaml:"env" json:"env"`
+
+	// exec.winrm. Host, Port, User and Password are shared with ssh.
+	// HTTPS picks the 5986 listener; plain HTTP uses 5985.
+	HTTPS                 bool   `yaml:"https" json:"https"`
+	InsecureSkipTLSVerify bool   `yaml:"insecureSkipTLSVerify" json:"insecureSkipTLSVerify"`
+	CACertFile            string `yaml:"caCertFile" json:"caCertFile"`
 }
 
 // Objectives are the numbers a drill is graded against.
@@ -109,13 +124,13 @@ type Objectives struct {
 // call, a SQL statement or a human confirmation; the target's executor decides
 // which fields matter.
 type Step struct {
-	ID          string `yaml:"id" json:"id"`
-	Name        string `yaml:"name" json:"name"`
-	Description string `yaml:"description" json:"description"`
-	Target      string `yaml:"target" json:"target"`
-	Phase       string `yaml:"phase" json:"phase"`
-	Risk        string `yaml:"risk" json:"risk"`
-	Approval    bool   `yaml:"approval" json:"approval"`
+	ID          string   `yaml:"id" json:"id"`
+	Name        string   `yaml:"name" json:"name"`
+	Description string   `yaml:"description" json:"description"`
+	Target      string   `yaml:"target" json:"target"`
+	Phase       string   `yaml:"phase" json:"phase"`
+	Risk        string   `yaml:"risk" json:"risk"`
+	Approval    bool     `yaml:"approval" json:"approval"`
 	Timeout     Duration `yaml:"timeout" json:"timeout"`
 
 	// Command style (exec.local, exec.ssh, exec.sql).
@@ -138,6 +153,21 @@ type Step struct {
 
 	// ContinueOnError lets a best-effort step fail without aborting the drill.
 	ContinueOnError bool `yaml:"continueOnError" json:"continueOnError"`
+
+	// Idempotent declares that running this step twice leaves the world in
+	// the same state as running it once. Only such steps may be retried:
+	// retrying a non-idempotent switch is how a drill turns into an incident.
+	Idempotent bool `yaml:"idempotent" json:"idempotent"`
+	// Retries is the number of extra attempts after a failure. Requires
+	// idempotent: true.
+	Retries int `yaml:"retries" json:"retries"`
+	// RetryDelay is the pause between attempts. Defaults to 3s.
+	RetryDelay Duration `yaml:"retryDelay" json:"retryDelay"`
+
+	// Parallel lets independent verify steps run at the same time. It is
+	// only meaningful on verify steps; a switch step is never parallelised
+	// because order is the point.
+	Parallel bool `yaml:"parallel" json:"parallel"`
 }
 
 // Expect is the assertion attached to a step.

@@ -218,6 +218,12 @@ func collectSteps(d *spec.Drill) []numberedStep {
 		if s.ContinueOnError {
 			label += "<br/>允许失败继续"
 		}
+		if s.Parallel {
+			label += "<br/>∥ 并行"
+		}
+		if s.Retries > 0 {
+			label += fmt.Sprintf("<br/>重试 %d 次", s.Retries)
+		}
 		out = append(out, numberedStep{
 			idx:   idx,
 			step:  s,

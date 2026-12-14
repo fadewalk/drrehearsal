@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/fadewalk/drrehearsal/internal/spec"
 )
@@ -41,13 +42,15 @@ func (SSH) Execute(ctx context.Context, target spec.Target, step spec.Step) (Res
 		port = 22
 	}
 
+	hostKey, policy, err := hostKeyCallback(target)
+	if err != nil {
+		return Result{Duration: time.Since(start)}, err
+	}
+
 	cfg := &ssh.ClientConfig{
-		User: target.User,
-		Auth: auth,
-		// TODO(v0.2): support known_hosts verification. Until then the
-		// transport is encrypted but not authenticated, which is acceptable
-		// for lab and staging drills and documented as a limitation.
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		User:            target.User,
+		Auth:            auth,
+		HostKeyCallback: hostKey,
 		Timeout:         10 * time.Second,
 	}
 
@@ -86,6 +89,7 @@ func (SSH) Execute(ctx context.Context, target spec.Target, step spec.Step) (Res
 			Stdout:   stdout.String(),
 			Stderr:   stderr.String(),
 			Duration: time.Since(start),
+			Meta:     map[string]string{"hostKey": policy},
 		}, errors.New("step timed out")
 	case err = <-done:
 	}
@@ -94,6 +98,7 @@ func (SSH) Execute(ctx context.Context, target spec.Target, step spec.Step) (Res
 		Stdout:   stdout.String(),
 		Stderr:   stderr.String(),
 		Duration: time.Since(start),
+		Meta:     map[string]string{"hostKey": policy},
 	}
 	if err != nil {
 		var exitErr *ssh.ExitError
@@ -111,6 +116,51 @@ func (SSH) Execute(ctx context.Context, target spec.Target, step spec.Step) (Res
 		return res, err
 	}
 	return res, nil
+}
+
+// hostKeyCallback builds the policy that decides whether a server is who it
+// claims to be. It returns the callback and a label recorded in the evidence,
+// so a drill that skipped the check cannot quietly look like one that didn't.
+//
+// Precedence: pinned fingerprint, then known_hosts, then the explicit
+// insecure escape hatch.
+func hostKeyCallback(t spec.Target) (ssh.HostKeyCallback, string, error) {
+	if t.HostKeyFingerprint != "" {
+		want := strings.TrimSpace(t.HostKeyFingerprint)
+		return func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			got := ssh.FingerprintSHA256(key)
+			if got != want {
+				return fmt.Errorf("host key mismatch: expected %s, got %s", want, got)
+			}
+			return nil
+		}, "pinned:" + want, nil
+	}
+
+	if t.InsecureSkipHostKey {
+		return ssh.InsecureIgnoreHostKey(), "insecure-skipped", nil
+	}
+
+	path := t.KnownHostsFile
+	if path == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, "", fmt.Errorf("locate known_hosts: %w", err)
+		}
+		path = home + "/.ssh/known_hosts"
+	}
+	path = expandHome(path)
+
+	cb, err := knownhosts.New(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, "", fmt.Errorf(
+				"%s does not exist: add the host key with `ssh-keyscan -H <host> >> %s`, "+
+					"or set hostKeyFingerprint, or set insecureSkipHostKey: true for a disposable lab host",
+				path, path)
+		}
+		return nil, "", fmt.Errorf("known_hosts %s: %w", path, err)
+	}
+	return cb, "known_hosts:" + path, nil
 }
 
 func sshAuth(target spec.Target) ([]ssh.AuthMethod, error) {

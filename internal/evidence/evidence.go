@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/fadewalk/drrehearsal/internal/executor"
@@ -32,15 +33,15 @@ type Record struct {
 	Executor  string `json:"executor"`
 	Risk      string `json:"risk"`
 
-	Status    string        `json:"status"` // passed | failed | skipped | error
-	Command   string        `json:"command,omitempty"`
-	Stdout    string        `json:"stdout,omitempty"`
-	Stderr    string        `json:"stderr,omitempty"`
-	ExitCode  int           `json:"exitCode"`
+	Status    string            `json:"status"` // passed | failed | skipped | error
+	Command   string            `json:"command,omitempty"`
+	Stdout    string            `json:"stdout,omitempty"`
+	Stderr    string            `json:"stderr,omitempty"`
+	ExitCode  int               `json:"exitCode"`
 	Meta      map[string]string `json:"meta,omitempty"`
-	Error     string        `json:"error,omitempty"`
-	StartedAt time.Time     `json:"startedAt"`
-	Duration  time.Duration `json:"durationNs"`
+	Error     string            `json:"error,omitempty"`
+	StartedAt time.Time         `json:"startedAt"`
+	Duration  time.Duration     `json:"durationNs"`
 
 	// PreviousHash and Hash chain this record to the one before it.
 	PreviousHash string `json:"previousHash"`
@@ -48,11 +49,16 @@ type Record struct {
 }
 
 // Writer appends records for one run.
+//
+// Parallel verify steps append from several goroutines at once. The mutex
+// covers both the chain head and the file numbering, so two records can never
+// claim the same sequence number or the same predecessor.
 type Writer struct {
 	runID     string
 	drillName string
 	dir       string
 	lastHash  string
+	mu        sync.Mutex
 }
 
 // NewWriter prepares an evidence directory for a run.
@@ -69,6 +75,9 @@ func (w *Writer) Dir() string { return w.dir }
 
 // Append writes one record and returns its path.
 func (w *Writer) Append(step spec.Step, target spec.Target, res executor.Result, status string, stepErr error) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
 	rec := Record{
 		RunID:        w.runID,
 		DrillName:    w.drillName,

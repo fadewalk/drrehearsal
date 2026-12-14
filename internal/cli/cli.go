@@ -107,7 +107,11 @@ per step, risk and expectations on the node, failure paths dashed.
 question a change board asks first: which systems get touched, in what order.
 
 Both are plain text. Paste them into a PR, a wiki page or a change ticket and
-GitHub renders them natively, no extra tooling.`,
+GitHub renders them natively, no extra tooling.
+
+--format json emits a stable document for pipelines: phase, target, risk,
+approval gates and host key policy, with credentials redacted. It exists so a
+policy check can fail a build before anything is executed.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			d, err := spec.Load(args[0])
@@ -126,17 +130,25 @@ GitHub renders them natively, no extra tooling.`,
 			case "mermaid-seq":
 				fmt.Print(render.MermaidSequence(d))
 				return nil
+			case "json":
+				out, err := render.PlanJSON(d)
+				if err != nil {
+					return err
+				}
+				fmt.Print(out)
+				return nil
 			default:
-				return fmt.Errorf("unknown format %q: use text, mermaid or mermaid-seq", format)
+				return fmt.Errorf("unknown format %q: use text, mermaid, mermaid-seq or json", format)
 			}
 		},
 	}
-	cmd.Flags().StringVar(&format, "format", "text", "output format: text, mermaid, mermaid-seq")
+	cmd.Flags().StringVar(&format, "format", "text", "output format: text, mermaid, mermaid-seq, json")
 	return cmd
 }
 
 func newRunCmd(g *globalOptions) *cobra.Command {
 	var dryRun bool
+	var maxParallel int
 	cmd := &cobra.Command{
 		Use:   "run <drill.yaml>",
 		Short: "Execute a drill",
@@ -168,6 +180,7 @@ the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
 				Out:          os.Stdout,
 				DryRun:       dryRun,
 				AutoApprove:  g.yes,
+				MaxParallel:  maxParallel,
 			})
 
 			sum, err := e.Run(ctx, d)
@@ -190,6 +203,7 @@ the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the plan instead of executing")
+	cmd.Flags().IntVar(&maxParallel, "max-parallel", 4, "how many parallel verify steps may run at once")
 	return cmd
 }
 

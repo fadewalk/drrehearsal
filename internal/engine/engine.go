@@ -6,12 +6,14 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fadewalk/drrehearsal/internal/text"
@@ -41,11 +43,19 @@ type Options struct {
 	Out          io.Writer
 	DryRun       bool
 	AutoApprove  bool
+	// MaxParallel caps how many independent verify steps may run at once.
+	// Zero means 4: enough to overlap a handful of probes without turning
+	// a drill into a load test against production.
+	MaxParallel int
 }
 
 // Engine runs drills.
 type Engine struct {
 	opts Options
+	// mu serialises evidence and store writes when verify steps run in
+	// parallel. The evidence writer has its own lock; this one also keeps
+	// the run index consistent.
+	mu sync.Mutex
 }
 
 // New builds an engine.
@@ -58,14 +68,16 @@ func New(opts Options) *Engine {
 
 // Outcome is what happened to one step.
 type Outcome struct {
-	Step      spec.Step
-	Target    spec.Target
-	Status    string
-	Result    executor.Result
-	Err       error
-	StartedAt time.Time
-	Evidence  string
+	Step        spec.Step
+	Target      spec.Target
+	Status      string
+	Result      executor.Result
+	Err         error
+	StartedAt   time.Time
+	Evidence    string
 	MeasuredRPO time.Duration
+	// Attempts is how many times the step ran. 1 for the common case.
+	Attempts int
 }
 
 // Summary is the result of a run.
@@ -153,18 +165,46 @@ func (e *Engine) Run(ctx context.Context, d *spec.Drill) (*Summary, error) {
 	failedAt := -1
 	lastAttempted := -1
 	aborted := false
-	for i, s := range d.Spec.Steps {
+	for i := 0; i < len(d.Spec.Steps); {
 		if ctx.Err() != nil {
 			aborted = true
 			break
 		}
+
+		// Consecutive verify steps marked parallel form one batch. Switch
+		// steps are never batched: each one creates the precondition for
+		// the next, so their order is the drill.
+		if isParallelVerify(d.Spec.Steps[i]) {
+			j := i
+			for j < len(d.Spec.Steps) && isParallelVerify(d.Spec.Steps[j]) {
+				j++
+			}
+			batch := d.Spec.Steps[i:j]
+			lastAttempted = j - 1
+
+			bad := -1
+			for k, o := range e.runBatch(ctx, d, batch, ev, runID) {
+				sum.Outcomes = append(sum.Outcomes, o)
+				if o.Status != StatusPassed && !batch[k].ContinueOnError && bad < 0 {
+					bad = k
+				}
+			}
+			if bad >= 0 {
+				failedAt = i + bad
+				break
+			}
+			i = j
+			continue
+		}
+
 		lastAttempted = i
-		o := e.executeStep(ctx, d, s, ev, runID)
+		o := e.executeStep(ctx, d, d.Spec.Steps[i], ev, runID)
 		sum.Outcomes = append(sum.Outcomes, o)
-		if o.Status != StatusPassed && !s.ContinueOnError {
+		if o.Status != StatusPassed && !d.Spec.Steps[i].ContinueOnError {
 			failedAt = i
 			break
 		}
+		i++
 	}
 
 	if failedAt >= 0 || aborted {
@@ -217,76 +257,180 @@ func (e *Engine) finish(sum *Summary, d *spec.Drill, ev *evidence.Writer) (*Summ
 }
 
 func (e *Engine) executeStep(parent context.Context, d *spec.Drill, s spec.Step, ev *evidence.Writer, runID string) Outcome {
-	return e.executeOn(parent, d, s, d.Spec.Targets[s.Target], ev, runID)
+	return e.executeOn(parent, d, s, d.Spec.Targets[s.Target], ev, runID, e.opts.Out)
+}
+
+func isParallelVerify(s spec.Step) bool {
+	return s.Phase == spec.PhaseVerify && s.Parallel
+}
+
+// runBatch executes a group of independent verify steps concurrently and
+// returns their outcomes in declaration order, so the report reads the same
+// whether the batch ran in parallel or not.
+func (e *Engine) runBatch(parent context.Context, d *spec.Drill, batch []spec.Step, ev *evidence.Writer, runID string) []Outcome {
+	limit := e.opts.MaxParallel
+	if limit <= 0 {
+		limit = 4
+	}
+	if limit > len(batch) {
+		limit = len(batch)
+	}
+
+	fmt.Fprintf(e.opts.Out, "  parallel  %d verify steps, at most %d at a time\n", len(batch), limit)
+
+	outcomes := make([]Outcome, len(batch))
+	buffers := make([]bytes.Buffer, len(batch))
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+
+	for i := range batch {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			outcomes[i] = e.executeOn(parent, d, batch[i], d.Spec.Targets[batch[i].Target], ev, runID, &buffers[i])
+		}(i)
+	}
+	wg.Wait()
+
+	// Interleaved progress lines from four goroutines are unreadable, so
+	// each step writes into its own buffer and the batch prints in order.
+	for i := range buffers {
+		fmt.Fprint(e.opts.Out, buffers[i].String())
+	}
+	return outcomes
 }
 
 // executeOn is executeStep with the target supplied by the caller. Rollback
 // uses it to redirect an HTTP undo to the local shell, because reusing the
 // original Method/Path/Body would replay the change instead of undoing it.
-func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, target spec.Target, ev *evidence.Writer, runID string) Outcome {
-	out := Outcome{Step: s, Target: target, StartedAt: time.Now()}
+func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, target spec.Target, ev *evidence.Writer, runID string, out io.Writer) Outcome {
+	outcome := Outcome{Step: s, Target: target, StartedAt: time.Now()}
 
 	label := fmt.Sprintf("[%s] %s", s.Phase, s.Name)
 
 	if s.Approval && !executor.AutoApprove(parent) && s.Risk != spec.RiskLow {
-		fmt.Fprintf(e.opts.Out, "  %s approval required (%s risk)\n", text.Pad(label, 46), s.Risk)
+		fmt.Fprintf(out, "  %s approval required (%s risk)\n", text.Pad(label, 46), s.Risk)
 		ok, err := executor.Confirm("Proceed with: " + s.Name + "?")
 		if err != nil {
-			out.Status = StatusError
-			out.Err = err
-			e.record(ev, runID, out)
-			return out
+			outcome.Status = StatusError
+			outcome.Err = err
+			e.record(ev, runID, outcome)
+			return outcome
 		}
 		if !ok {
-			out.Status = StatusSkipped
-			out.Err = fmt.Errorf("declined by operator")
-			fmt.Fprintf(e.opts.Out, "  %s skipped (declined)\n", text.Pad(label, 46))
-			e.record(ev, runID, out)
-			return out
+			outcome.Status = StatusSkipped
+			outcome.Err = fmt.Errorf("declined by operator")
+			fmt.Fprintf(out, "  %s skipped (declined)\n", text.Pad(label, 46))
+			e.record(ev, runID, outcome)
+			return outcome
 		}
 	}
 
 	exec, err := executor.Get(target.Executor)
 	if err != nil {
-		out.Status = StatusError
-		out.Err = err
-		e.record(ev, runID, out)
-		return out
+		outcome.Status = StatusError
+		outcome.Err = err
+		e.record(ev, runID, outcome)
+		return outcome
 	}
 
 	timeout := s.Timeout.Std()
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
 
-	fmt.Fprintf(e.opts.Out, "  %s running…\n", text.Pad(label, 46))
-	res, err := exec.Execute(ctx, target, s)
-	out.Result = res
-
-	if err != nil {
-		out.Status = StatusError
-		out.Err = err
-	} else if checkErr := assert.Check(s, res); checkErr != nil {
-		out.Status = StatusFailed
-		out.Err = checkErr
-	} else {
-		out.Status = StatusPassed
+	attempts := s.Retries + 1
+	if attempts < 1 {
+		attempts = 1
+	}
+	delay := s.RetryDelay.Std()
+	if delay <= 0 {
+		delay = 3 * time.Second
 	}
 
-	if rpo, ok := assert.MeasureRPO(s, res); ok {
-		out.MeasuredRPO = time.Duration(rpo * float64(time.Second))
+	fmt.Fprintf(out, "  %s running…\n", text.Pad(label, 46))
+
+	var total time.Duration
+	status := StatusError
+	var stepErr error
+
+attempts:
+	for attempt := 1; attempt <= attempts; attempt++ {
+		outcome.Attempts = attempt
+
+		// Each attempt gets its own timeout. Sharing one deadline across
+		// retries would make the last attempt inherit whatever the first
+		// attempt wasted, which is not what "three tries of 30s" means.
+		ctx, cancel := context.WithTimeout(parent, timeout)
+		r, execErr := exec.Execute(ctx, target, s)
+		cancel()
+
+		total += r.Duration
+		r.Duration = total
+		outcome.Result = r
+
+		switch {
+		case execErr != nil:
+			status, stepErr = StatusError, execErr
+		default:
+			if checkErr := assert.Check(s, r); checkErr != nil {
+				status, stepErr = StatusFailed, checkErr
+			} else {
+				status, stepErr = StatusPassed, nil
+			}
+		}
+
+		if status == StatusPassed || attempt == attempts {
+			break
+		}
+
+		fmt.Fprintf(out, "  %s attempt %d/%d failed (%s), retrying in %s\n",
+			text.Pad(label, 46), attempt, attempts, brief(stepErr), delay)
+
+		select {
+		case <-parent.Done():
+			stepErr = fmt.Errorf("retry cancelled: %w", parent.Err())
+			status = StatusAborted
+			break attempts
+		case <-time.After(delay):
+		}
 	}
 
-	line := fmt.Sprintf("  %s %s  %s", text.Pad(label, 46), symbol(out.Status), round(res.Duration))
-	if out.Err != nil {
-		line += "  " + out.Err.Error()
-	}
-	fmt.Fprintln(e.opts.Out, line)
+	outcome.Status = status
+	outcome.Err = stepErr
 
-	e.record(ev, runID, out)
-	return out
+	if rpo, ok := assert.MeasureRPO(s, outcome.Result); ok {
+		outcome.MeasuredRPO = time.Duration(rpo * float64(time.Second))
+	}
+
+	line := fmt.Sprintf("  %s %s  %s", text.Pad(label, 46), symbol(outcome.Status), round(outcome.Result.Duration))
+	if outcome.Attempts > 1 {
+		line += fmt.Sprintf("  after %d attempts", outcome.Attempts)
+	}
+	if outcome.Err != nil {
+		line += "  " + outcome.Err.Error()
+	}
+	fmt.Fprintln(out, line)
+
+	e.record(ev, runID, outcome)
+	return outcome
+}
+
+// brief keeps a retry line readable: the first line of the error, truncated.
+func brief(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := strings.TrimSpace(err.Error())
+	if i := strings.IndexByte(msg, '\n'); i >= 0 {
+		msg = msg[:i]
+	}
+	if len(msg) > 96 {
+		msg = msg[:95] + "…"
+	}
+	return msg
 }
 
 func (e *Engine) record(ev *evidence.Writer, runID string, out Outcome) {
@@ -351,7 +495,7 @@ func (e *Engine) rollback(d *spec.Drill, sum *Summary, ev *evidence.Writer, runI
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		o := e.executeOn(ctx, d, rb, target, ev, runID)
+		o := e.executeOn(ctx, d, rb, target, ev, runID, e.opts.Out)
 		cancel()
 		sum.Outcomes = append(sum.Outcomes, o)
 		if o.Status != StatusPassed {

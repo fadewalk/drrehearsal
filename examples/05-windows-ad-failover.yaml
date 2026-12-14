@@ -1,0 +1,162 @@
+# Windows 域控见证节点切换：SSH 到不了的那半边
+#
+# 在真实的企业容灾里，最难的往往不是 Linux 那半边——那半边你有 SSH、
+# 有脚本、有 Ansible。难的是 Windows：域控、SQL Server 见证盘、IIS
+# 前端、业务真正在用的文件共享。这些机器默认不开 SSH。
+#
+# 这个剧本演示三件事：
+#   1. winrm 传输原语怎么用，run 里写的是 PowerShell 而不是 cmd；
+#   2. 切换步骤先挂一条 AD 站点链接，再提升见证节点，最后才是业务探针；
+#   3. 三个独立探针并行执行，其中等待复制追平的那一个带重试。
+#
+# 演练之前，先在目标机上打开 WinRM：
+#
+#   Enable-PSRemoting -Force
+#   Set-Item WSMan:\localhost\Service\Auth\Basic -Value $true   # 非域环境
+#   # HTTPS（5986）比 HTTP（5985）更接近生产要求
+#
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: windows-ad-failover
+  title: 域控见证节点切换
+  description: 验证 AD 站点链接切换到备用域控后，业务侧鉴权与 SQL 见证仍然可用。
+  owner: sre
+  tags: [windows, active-directory, sqlserver]
+  compliance:
+    - framework: 等保2.0
+      level: 三级
+
+spec:
+  targets:
+    dc-secondary:
+      executor: winrm
+      description: 备用域控 dc02
+      host: 10.20.0.12
+      user: DOMAIN\drill
+      password: ${WINRM_PASSWORD}
+      https: true
+      # 自签证书的机房很常见。开的这一档要在变更单里写清楚：
+      # plan --format json 会把 tls-insecure 标出来。
+      insecureSkipTLSVerify: true
+
+    sql-witness:
+      executor: winrm
+      description: SQL Server 见证节点
+      host: 10.20.0.30
+      user: DOMAIN\drill
+      password: ${WINRM_PASSWORD}
+      https: true
+
+    api:
+      executor: http
+      description: 业务探针
+      baseURL: https://api.example.com
+      headers:
+        Accept: application/json
+
+  objectives:
+    rto: 4m
+    rpo: 0s
+
+  preflight:
+    - id: dc-reachable
+      name: 备用域控可登录
+      target: dc-secondary
+      run: |
+        $s = Get-Service NTDS
+        if ($s.Status -ne 'Running') { exit 1 }
+        Write-Host "NTDS $($s.Status)"
+
+    - id: witness-reachable
+      name: 见证节点可登录
+      target: sql-witness
+      run: |
+        (Get-Service 'MSSQL$WITNESS').Status
+
+  steps:
+    - id: repoint-site-link
+      name: 切换 AD 站点链接到 dc02
+      target: dc-secondary
+      phase: switch
+      risk: high
+      approval: true
+      run: |
+        # 把总部站点指向 dc02，代价是 dc01 恢复后要先手动验证再切回
+        $site = "HQ-Default-First-Site-Name"
+        Set-ADReplicationSiteLink -Identity "HQ-Branch" `
+          -InterSiteReplicationCost 100 -SitesIncluded @($site)
+        Write-Host "site link repointed"
+      rollback: |
+        Set-ADReplicationSiteLink -Identity "HQ-Branch" `
+          -InterSiteReplicationCost 1 -SitesIncluded @("HQ-Default-First-Site-Name")
+      # 幂等：同样的站点配置再设一遍，结果一样，因此允许重试。
+      idempotent: true
+      retries: 2
+      retryDelay: 10s
+
+    - id: promote-witness
+      name: 提升见证节点
+      target: sql-witness
+      phase: switch
+      risk: high
+      approval: true
+      run: |
+        $w = Get-SqlWitnessInfo -ClusterName "BOS-CLUSTER"
+        if ($w.State -ne 'Up') { throw "witness not up: $($w.State)" }
+        Write-Host "witness up"
+      rollback: |
+        Write-Host "witness needs manual demotion - recorded in the change ticket"
+      idempotent: true
+
+    - id: api-auth
+      name: 业务鉴权可用
+      target: api
+      phase: verify
+      parallel: true
+      run: ""
+      method: GET
+      path: /health/auth
+      expect:
+        status: 200
+        jsonPath:
+          $.directory: dc02
+
+    - id: api-orders
+      name: 订单链路可用
+      target: api
+      phase: verify
+      parallel: true
+      method: GET
+      path: /health/orders
+      expect:
+        status: 200
+
+    - id: replication-caught-up
+      name: 复制已追平
+      target: dc-secondary
+      phase: verify
+      parallel: true
+      idempotent: true
+      # 复制不会瞬间完成，第一次探到 RPO 非零是正常的；
+      # 重试等到它归零，比把 RPO 目标放宽到 60s 更诚实。
+      retries: 3
+      retryDelay: 15s
+      run: |
+        $p = repadmin /showrepl dc02 /csv | ConvertFrom-Csv
+        $worst = ($p | Measure-Object -Property "Number of Failures" -Sum).Sum
+        if ($worst -gt 0) { exit 1 }
+        # 输出最后一次成功复制的滞后秒数
+        $lag = 0
+        foreach ($row in $p) {
+          $t = [datetime]::Parse($row."Last Success")
+          $d = ((Get-Date) - $t).TotalSeconds
+          if ($d -gt $lag) { $lag = $d }
+        }
+        Write-Host ("lag=" + [int]$lag + "s")
+      measure:
+        rpo: 'lag=(\d+)s'
+
+  rollback:
+    strategy: reverse

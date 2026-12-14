@@ -109,8 +109,11 @@ func expand(d *Drill, strict bool) error {
 		t.User = sub(t.User)
 		t.Password = sub(t.Password)
 		t.PrivateKeyFile = sub(t.PrivateKeyFile)
+		t.KnownHostsFile = sub(t.KnownHostsFile)
+		t.HostKeyFingerprint = sub(t.HostKeyFingerprint)
 		t.BaseURL = sub(t.BaseURL)
 		t.DSN = sub(t.DSN)
+		t.CACertFile = sub(t.CACertFile)
 		t.WorkDir = sub(t.WorkDir)
 		for k, v := range t.Headers {
 			t.Headers[k] = sub(v)
@@ -228,6 +231,12 @@ func Validate(d *Drill) error {
 			if t.Host == "" {
 				add("target %q: ssh requires host", name)
 			}
+			if t.InsecureSkipHostKey && t.HostKeyFingerprint != "" {
+				add("target %q: insecureSkipHostKey and hostKeyFingerprint are mutually exclusive", name)
+			}
+			if fpr := t.HostKeyFingerprint; fpr != "" && !strings.HasPrefix(fpr, "SHA256:") {
+				add("target %q: hostKeyFingerprint must look like SHA256:…, got %q", name, fpr)
+			}
 			if t.User == "" {
 				add("target %q: ssh requires user", name)
 			}
@@ -237,6 +246,19 @@ func Validate(d *Drill) error {
 		case "http":
 			if t.BaseURL == "" {
 				add("target %q: http requires baseURL", name)
+			}
+		case "winrm":
+			if t.Host == "" {
+				add("target %q: winrm requires host", name)
+			}
+			if t.User == "" {
+				add("target %q: winrm requires user", name)
+			}
+			if t.Password == "" {
+				add("target %q: winrm requires password (NTLM)", name)
+			}
+			if t.InsecureSkipTLSVerify && !t.HTTPS {
+				add("target %q: insecureSkipTLSVerify only applies when https is true", name)
 			}
 		case "sql":
 			if t.Driver == "" {
@@ -277,6 +299,18 @@ func Validate(d *Drill) error {
 
 			if s.Run == "" && s.Method == "" {
 				add("%s: needs run (command) or method (HTTP)", where)
+			}
+			if s.Retries < 0 {
+				add("%s: retries cannot be negative", where)
+			}
+			if s.Retries > 0 && !s.Idempotent {
+				add("%s: retries requires idempotent: true (retrying a non-idempotent step repeats the change)", where)
+			}
+			if s.RetryDelay < 0 {
+				add("%s: retryDelay cannot be negative", where)
+			}
+			if s.Parallel && s.Phase != PhaseVerify {
+				add("%s: parallel is only allowed on verify steps, got phase %q", where, s.Phase)
 			}
 			if s.Expect != nil && s.Expect.Regex != "" {
 				if _, err := regexp.Compile(s.Expect.Regex); err != nil {
