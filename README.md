@@ -46,6 +46,7 @@ drrehearsal is that missing layer:
 - **Not a fault injector.** Every step is a real change: fence, promote, shift traffic, drain, verify.
 - **Six transports, not five hundred connectors.** `ssh`, `winrm`, `http`, `sql`, `local`, `manual` reach essentially everything in a datacenter.
 - **Measured, not declared.** RTO is wall clock from the first switch to the first passing verify. RPO comes from the replication system, not from optimism.
+- **Bounded, not heroic.** Retries only on steps explicitly marked idempotent, parallelism only on assertions, both capped. The tool refuses the unsafe shortcut instead of trusting the author.
 - **Evidence, not logs.** Every step is a JSON record with the exact command, output, exit code and timing, chained with SHA-256. `drrehearsal verify` detects an edited record.
 
 ## A real drill
