@@ -4,7 +4,22 @@ Goal: finish your first drill in five minutes, then understand what happened und
 
 ## Install
 
-**With Go** (1.24+):
+**One command (macOS / Linux)**:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fadewalk/drrehearsal/main/install.sh | sh
+```
+
+The script picks the archive for your `uname`, downloads it from GitHub Releases, verifies it against `checksums.txt` and installs `~/.local/bin/drrehearsal` (no sudo). Set `VERSION=v0.5.1` to pin a release or `INSTALL_DIR=/usr/local/bin` to change the directory.
+
+**Docker**:
+
+```bash
+docker run --rm ghcr.io/fadewalk/drrehearsal version
+docker run --rm -v "$PWD":/work -w /work ghcr.io/fadewalk/drrehearsal validate examples/01-hello.yaml
+```
+
+**With Go** (1.26+):
 
 ```bash
 go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest
@@ -27,7 +42,7 @@ make build          # produces bin/drrehearsal
 make test
 ```
 
-All three paths give you the same static binary: no cgo, no external database, no daemon.
+Every path gives you the same static binary: no cgo, no external database, no daemon.
 
 ## First drill: hello
 
@@ -56,7 +71,7 @@ evidence  ~/.drrehearsal/evidence/20261213-190815-b48d
 
 ```bash
 export KUBECONFIG=~/.kube/config
-export NODE=node-3
+export TARGET_NODE=node-3
 drrehearsal plan examples/03-k8s-node-drain.yaml
 drrehearsal run  examples/03-k8s-node-drain.yaml --yes
 ```
@@ -131,10 +146,14 @@ Everything defaults to `~/.drrehearsal/`:
 
 ## Common questions
 
-**SSH refuses to connect / host keys**: v0.1 does not verify `known_hosts`. That is a known gap, closed in v0.2. Until then, run inside a trusted network or reach Windows and locked-down hosts through a jump host with the `local` executor.
+**SSH refuses to connect / host keys**: host keys are checked against `known_hosts` by default and unknown hosts are refused. Put the host in `knownHostsFile` (default `~/.ssh/known_hosts`), or pin it on the target with `hostKeyFingerprint: SHA256:…`. Lab machines can opt out with `insecureSkipHostKey: true`, and that fact is written into the evidence.
 
-**Windows targets**: WinRM is not implemented yet. Wrap a script and run it through `local`, or jump through a Linux bastion.
+**Windows targets**: use the `winrm` executor (NTLM); see `examples/05-windows-ad-failover.yaml`.
 
-**Do I need an agent?** No. The engine runs wherever you can execute commands and reaches targets over SSH, HTTP or SQL.
+**Do I need an agent?** No. The engine runs wherever you can execute commands and reaches targets over SSH, WinRM, HTTP or SQL.
 
-**Can a drill damage production?** Yes, which is why there is `plan`, preflight gates, approval on `risk: high`, per-step timeouts and reverse rollback. The real protection is review: the drill lives in Git and travels with the change ticket.
+**Can a drill damage production?** Yes, which is why there is `plan`, preflight gates, approval on `risk: high` with out-of-band signed tickets, per-step timeouts and reverse rollback. The real protection is review: the drill lives in Git and travels with the change ticket.
+
+## Next
+
+Once hello passes, read [A full drill, start to finish](/en/walkthrough): a MySQL failover from the YAML to the audit bundle, with a real rollback output.

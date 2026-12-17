@@ -14,7 +14,7 @@ const zhTheme = {
   label: '简体中文',
   selectText: '选择语言',
   nav: [
-    { text: '指南', link: '/getting-started', activeMatch: '^/(getting-started|drill-spec)' },
+    { text: '指南', link: '/getting-started', activeMatch: '^/(getting-started|walkthrough|drill-spec)' },
     { text: '架构', link: '/architecture', activeMatch: '^/(architecture|transports|evidence|design)' },
     { text: '路线图', link: '/roadmap' },
     { text: 'English', link: '/en/' },
@@ -25,7 +25,8 @@ const zhTheme = {
       text: '开始',
       items: [
         { text: '概览', link: '/' },
-        { text: '快速开始', link: '/getting-started' }
+        { text: '快速开始', link: '/getting-started' },
+        { text: '完整走一遍', link: '/walkthrough' }
       ]
     },
     {
@@ -80,7 +81,7 @@ const enTheme = {
   label: 'English',
   selectText: 'Languages',
   nav: [
-    { text: 'Guide', link: '/en/getting-started', activeMatch: '^/en/(getting-started|drill-spec)' },
+    { text: 'Guide', link: '/en/getting-started', activeMatch: '^/en/(getting-started|walkthrough|drill-spec)' },
     { text: 'Architecture', link: '/en/architecture', activeMatch: '^/en/(architecture|transports|evidence|design)' },
     { text: 'Roadmap', link: '/en/roadmap' },
     { text: '简体中文', link: '/' },
@@ -91,7 +92,8 @@ const enTheme = {
       text: 'Start',
       items: [
         { text: 'Overview', link: '/en/' },
-        { text: 'Getting started', link: '/en/getting-started' }
+        { text: 'Getting started', link: '/en/getting-started' },
+        { text: 'A full drill', link: '/en/walkthrough' }
       ]
     },
     {

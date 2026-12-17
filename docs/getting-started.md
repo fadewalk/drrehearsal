@@ -4,7 +4,22 @@
 
 ## 安装
 
-**用 Go 安装**（需要 Go 1.24+）：
+**一条命令（macOS / Linux）**：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fadewalk/drrehearsal/main/install.sh | sh
+```
+
+脚本按 `uname` 选平台包，从 GitHub Releases 下载并核对 `checksums.txt`，把二进制装到 `~/.local/bin/drrehearsal`（不需要 sudo）。`VERSION=v0.5.1` 指定版本，`INSTALL_DIR=/usr/local/bin` 换安装目录。
+
+**Docker**：
+
+```bash
+docker run --rm ghcr.io/fadewalk/drrehearsal version
+docker run --rm -v "$PWD":/work -w /work ghcr.io/fadewalk/drrehearsal validate examples/01-hello.yaml
+```
+
+**用 Go 安装**（需要 Go 1.26+）：
 
 ```bash
 go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest
@@ -27,7 +42,7 @@ make build          # 产物在 bin/drrehearsal
 make test
 ```
 
-三种方式得到的是同一个静态二进制：不依赖 cgo，不需要外部数据库，不需要常驻进程。
+这些方式得到的是同一个静态二进制：不依赖 cgo，不需要外部数据库，不需要常驻进程。
 
 ## 第一个演练：hello
 
@@ -56,7 +71,7 @@ evidence  ~/.drrehearsal/evidence/20261213-190815-b48d
 
 ```bash
 export KUBECONFIG=~/.kube/config
-export NODE=node-3
+export TARGET_NODE=node-3
 drrehearsal plan examples/03-k8s-node-drain.yaml
 drrehearsal run  examples/03-k8s-node-drain.yaml --yes
 ```
@@ -131,10 +146,14 @@ steps:
 
 ## 常见问题
 
-**SSH 连不上 / 主机指纹**：v0.1 不校验 `known_hosts`，这是已知缺口，v0.2 补。当前请确保目标主机在可信网络内，或用 `local` + 跳板机脚本。
+**SSH 连不上 / 主机指纹**：默认校验 `known_hosts`，未知主机会被拒绝。把目标写进 `knownHostsFile`（默认 `~/.ssh/known_hosts`），或在 target 上用 `hostKeyFingerprint: SHA256:…` 直接钉住指纹。实验机可以 `insecureSkipHostKey: true` 放行，但这条会写进证据。
 
-**Windows 目标**：暂不支持 WinRM，用 `local` 执行器加一层包装脚本（`ssh` 到跳板机再 `powershell`）过渡。
+**Windows 目标**：用 `winrm` 执行器（NTLM），例子见 `examples/05-windows-ad-failover.yaml`。
 
-**要不要装 Agent**：不要。引擎在你能执行命令的地方运行，通过 SSH / HTTP / SQL 触达目标。
+**要不要装 Agent**：不要。引擎在你能执行命令的地方运行，通过 SSH / WinRM / HTTP / SQL 触达目标。
 
-**演练会不会误伤生产**：会，所以有 `plan`、preflight 闸门、`risk: high` 的审批、每步超时和逆序回滚。但根本保障是评审：剧本进 Git，和变更单一起走。
+**演练会不会误伤生产**：会，所以有 `plan`、preflight 闸门、`risk: high` 的审批与带外签名票据、每步超时和逆序回滚。但根本保障是评审：剧本进 Git，和变更单一起走。
+
+## 下一步
+
+hello 跑通之后，看[完整走一遍：一次 MySQL 主备切换演练](/walkthrough)：从写剧本到导出审计证据包，含失败回滚的真实输出。

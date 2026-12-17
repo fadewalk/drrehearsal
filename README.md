@@ -11,7 +11,7 @@ A drill is a YAML file. Run it from a terminal or a CI job. You get a measured R
 [![ci](https://github.com/fadewalk/drrehearsal/actions/workflows/ci.yml/badge.svg)](https://github.com/fadewalk/drrehearsal/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/fadewalk/drrehearsal)](https://github.com/fadewalk/drrehearsal/releases)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![go](https://img.shields.io/badge/go-1.24%2B-00ADD8.svg)](go.mod)
+[![go](https://img.shields.io/badge/go-1.26%2B-00ADD8.svg)](go.mod)
 
 [中文说明](README.zh-CN.md) · [Documentation](https://fadewalk.github.io/drrehearsal/) · [Design notes](docs/en/design.md) · [Drill spec](docs/en/drill-spec.md)
 
@@ -21,9 +21,11 @@ A drill is a YAML file. Run it from a terminal or a CI job. You get a measured R
 </picture>
 
 ```bash
-go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest
+curl -fsSL https://raw.githubusercontent.com/fadewalk/drrehearsal/main/install.sh | sh   # macOS / Linux, checksum verified
 drrehearsal run examples/01-hello.yaml
 ```
+
+Go users: `go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest`. Containers: `docker run --rm ghcr.io/fadewalk/drrehearsal version`.
 
 ```text
 run       20261213-190815-b48d
@@ -162,6 +164,14 @@ See [the transport matrix](https://fadewalk.github.io/drrehearsal/transports) fo
 They compose. Use a chaos tool to find the weakness, use drrehearsal to practise the recovery and file the proof.
 
 ## Install
+
+macOS / Linux, one command — picks the archive for your platform, verifies `checksums.txt`, installs to `~/.local/bin`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fadewalk/drrehearsal/main/install.sh | sh
+```
+
+Containers: `docker run --rm ghcr.io/fadewalk/drrehearsal version` (`ghcr.io/fadewalk/drrehearsal`). Prefer an archive by hand:
 
 | Platform | amd64 | arm64 |
 |---|---|---|

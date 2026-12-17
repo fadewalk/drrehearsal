@@ -28,13 +28,30 @@ jobs:
       - name: Test
         run: go test -race ./...
 
-      - name: Validate examples
+      - name: Lint installer
+        run: sh -n install.sh
+
+      - name: Validate every example
+        env:
+          OLD_PRIMARY_HOST: 10.0.0.11
+          NEW_PRIMARY_HOST: 10.0.0.12
+          OPS_SSH_KEY: /tmp/id_ed25519
+          MYSQL_OPS_PASSWORD: secret
+          TARGET_NODE: node-3
+          KUBECONFIG: /tmp/kubeconfig
+          WINRM_PASSWORD: secret
+          CONTROL_TOKEN: token
+          DRILL_PROM_URL: http://127.0.0.1:9090
+          DRILL_WEBHOOK_URL: http://127.0.0.1:8080/hook
+          GSLB_BASE_URL: http://127.0.0.1:8080
+          GSLB_TOKEN: token
+          SERVICE_PROBE_URL: http://127.0.0.1:8080
+          BEIJING_DB_HOST: 10.0.0.13
+          PRIMARY_KUBECONFIG: /tmp/primary.kubeconfig
+          STANDBY_KUBECONFIG: /tmp/standby.kubeconfig
         run: |
           go build -o /tmp/drrehearsal ./cmd/drrehearsal
-          /tmp/drrehearsal validate examples/01-hello.yaml
-          /tmp/drrehearsal validate examples/02-mysql-failover.yaml
-          /tmp/drrehearsal validate examples/03-k8s-node-drain.yaml
-          /tmp/drrehearsal validate examples/04-site-switch.yaml
+          for f in examples/*.yaml; do /tmp/drrehearsal validate "$f"; done
 
   smoke:
     runs-on: ubuntu-latest

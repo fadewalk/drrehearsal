@@ -11,7 +11,7 @@
 [![ci](https://github.com/fadewalk/drrehearsal/actions/workflows/ci.yml/badge.svg)](https://github.com/fadewalk/drrehearsal/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/fadewalk/drrehearsal)](https://github.com/fadewalk/drrehearsal/releases)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![go](https://img.shields.io/badge/go-1.24%2B-00ADD8.svg)](go.mod)
+[![go](https://img.shields.io/badge/go-1.26%2B-00ADD8.svg)](go.mod)
 
 [English](README.md) · [项目文档](https://fadewalk.github.io/drrehearsal/) · [设计取舍](docs/design.md) · [剧本规范](docs/drill-spec.md)
 
@@ -21,9 +21,11 @@
 </picture>
 
 ```bash
-go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest
+curl -fsSL https://raw.githubusercontent.com/fadewalk/drrehearsal/main/install.sh | sh   # macOS / Linux，自动校验 checksum
 drrehearsal run examples/01-hello.yaml
 ```
+
+Go 用户：`go install github.com/fadewalk/drrehearsal/cmd/drrehearsal@latest`；容器：`docker run --rm ghcr.io/fadewalk/drrehearsal version`。
 
 ```text
 run       20261213-190815-b48d
@@ -160,6 +162,14 @@ Windows 主机走 `winrm`，`run` 里直接写 PowerShell。`ssh` 的主机密�
 它们不冲突：用混沌工具找薄弱点，用 drrehearsal 练恢复并把证据归档。
 
 ## 安装
+
+macOS / Linux 一条命令——自动选平台包、核对 `checksums.txt`、装到 `~/.local/bin`：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fadewalk/drrehearsal/main/install.sh | sh
+```
+
+容器：`docker run --rm ghcr.io/fadewalk/drrehearsal version`（`ghcr.io/fadewalk/drrehearsal`）。也可以手动下压缩包：
 
 | 平台 | amd64 | arm64 |
 |---|---|---|
