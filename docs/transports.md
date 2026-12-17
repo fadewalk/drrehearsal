@@ -174,6 +174,19 @@ steps:
 
 执行到这里会暂停并打印步骤名，等人回车。`--yes` 会自动通过（CI 用），报告里会记录这一步的耗时——它会计入 RTO。
 
+## 云原生与传统的同一套模型
+
+编排引擎不区分环境：同一份 `Drill`，同一套 `preflight → switch → verify → rollback` 阶段语义，同一条证据链。差别只在 target 背后选哪种原语。
+
+| 环境 | 计算 / 控制面 | 流量 | 数据与证明 |
+|---|---|---|---|
+| 传统机房 | `ssh` 进虚拟机 / 物理机；`winrm` 进 Windows；`local` 调 `govc` 等 CLI | `http` 调 F5 / GSLB；用 `dig`（`local`）验证解析 | `ssh` 调 `sqlplus` / 数据库 CLI；`sql` 原语读 MySQL / PostgreSQL 证明读写与复制位点 |
+| 云原生 | `local` + `kubectl`（每个 target 一份 `KUBECONFIG`）做节点排水、扩容、滚动发布 | `http` 调云 GSLB / DNS / Ingress；`kubectl patch` 切 Service 后端 | 托管库同样用 `sql` 做读侧证明；`expect.prometheus`、Pod 就绪数、PDB 都是断言 |
+
+云原生没有另一套 DSL，也不需要在二进制里塞 client-go 或各家云 SDK：`kubectl`、`aws`、`curl` 都是命令，`local` 和 `http` 已经能触达。真遇到只有 SDK 才能表达的操作，再考虑加原语；在那之前它只是新命令。
+
+两份对照示例：[Kubernetes 双集群跨区切换](https://github.com/fadewalk/drrehearsal/blob/main/examples/08-k8s-multi-cluster-failover.yaml) 与 [Oracle Data Guard 主备切换](https://github.com/fadewalk/drrehearsal/blob/main/examples/09-oracle-dataguard-switchover.yaml)。
+
 ## 真实系统怎么映射
 
 | 系统 | 原语组合 | 关键动作 |

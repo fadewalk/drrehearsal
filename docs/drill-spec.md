@@ -327,3 +327,8 @@ dsn: ops:${MYSQL_PASSWORD}@tcp(${NEW_PRIMARY_HOST}:3306)/mysql
 - `02-mysql-failover.yaml` — SSH + SQL，真实的 fence / promote / verify，含 RPO 测量
 - `03-k8s-node-drain.yaml` — `local` + `kubectl` 的编排系统变更
 - `04-site-switch.yaml` — GSLB HTTP 切换 + 人工闸门 + 回滚 + RPO
+- `05-windows-ad-failover.yaml` — `winrm` 触达 Windows 域控：切 AD 站点链接、提升见证节点、并行验证鉴权/订单/复制
+- `06-prometheus-gated.yaml` — `expect.prometheus` 用监控数据做 go/no-go 断言
+- `07-two-person-approval.yaml` — `requiredApprovals: 2` 双人审批闸门
+- `08-k8s-multi-cluster-failover.yaml` — 云原生：双集群 kubeconfig、备集群扩容、GSLB 灰度+全量切流、PDB 与探针验证
+- `09-oracle-dataguard-switchover.yaml` — 传统核心库：`ssh` + `sqlplus` 做 Data Guard 主备 switchover，查数据字典而非退出码

@@ -128,7 +128,7 @@ drrehearsal report <run-id> --html out.html     # 能直接附进工单的单文
 drrehearsal verify <run-id>                     # 重算证据链
 ```
 
-更多示例：[hello](examples/01-hello.yaml)、[MySQL 切换](examples/02-mysql-failover.yaml)、[Kubernetes 排水](examples/03-k8s-node-drain.yaml)、[站点切换](examples/04-site-switch.yaml)、[Windows AD 切换](examples/05-windows-ad-failover.yaml)、[监控断言切换](examples/06-prometheus-gated.yaml)、[双人复核](examples/07-two-person-approval.yaml)。
+更多示例：[hello](examples/01-hello.yaml)、[MySQL 切换](examples/02-mysql-failover.yaml)、[Kubernetes 排水](examples/03-k8s-node-drain.yaml)、[站点切换](examples/04-site-switch.yaml)、[Windows AD 切换](examples/05-windows-ad-failover.yaml)、[监控断言切换](examples/06-prometheus-gated.yaml)、[双人复核](examples/07-two-person-approval.yaml)、[Kubernetes 双集群切换](examples/08-k8s-multi-cluster-failover.yaml)、[Oracle Data Guard 切换](examples/09-oracle-dataguard-switchover.yaml)。
 
 ## 接入模型
 

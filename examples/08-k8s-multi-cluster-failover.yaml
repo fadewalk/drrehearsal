@@ -1,0 +1,171 @@
+# Cloud-native failover: traffic moves from the primary Kubernetes cluster to
+# the standby cluster in another region.
+#
+# The model is identical to the traditional site switch (04): preflight proves
+# both sides are warm, switch changes the world in small reviewed steps,
+# verify proves the business can see the change, and every switch has a
+# rollback. What differs is only the plumbing:
+#
+#   - two clusters, two kubeconfigs, two local targets
+#   - GSLB weights through HTTP, the same as a traditional GSLB
+#   - business truth through the probe, not through kubectl's exit code
+#
+# Required environment:
+#   PRIMARY_KUBECONFIG, STANDBY_KUBECONFIG, GSLB_BASE_URL, GSLB_TOKEN,
+#   SERVICE_PROBE_URL
+#
+#   drrehearsal plan examples/08-k8s-multi-cluster-failover.yaml
+#   drrehearsal run  examples/08-k8s-multi-cluster-failover.yaml
+#
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: k8s-multi-cluster-failover
+  title: Kubernetes 双集群跨区切换
+  description: 备集群扩容到生产容量，GSLB 灰度切流，验证滚动更新、PDB 与业务探针，最后切回。
+  owner: platform
+  tags: [kubernetes, cloud-native, failover, p1]
+
+spec:
+  targets:
+    primary-kubectl:
+      executor: local
+      description: 主集群 kubeconfig
+      env:
+        KUBECONFIG: ${PRIMARY_KUBECONFIG}
+
+    standby-kubectl:
+      executor: local
+      description: 备集群 kubeconfig
+      env:
+        KUBECONFIG: ${STANDBY_KUBECONFIG}
+
+    gslb:
+      executor: http
+      baseURL: ${GSLB_BASE_URL}
+      headers:
+        Authorization: Bearer ${GSLB_TOKEN}
+
+    probe:
+      executor: http
+      baseURL: ${SERVICE_PROBE_URL}
+
+  objectives:
+    rto: 10m
+    rpo: 60s
+
+  preflight:
+    - id: primary-api-reachable
+      name: 主集群 API Server 可达
+      target: primary-kubectl
+      run: kubectl get nodes --no-headers | wc -l
+      expect:
+        regex: "^[1-9][0-9]*$"
+
+    - id: standby-api-reachable
+      name: 备集群 API Server 可达
+      target: standby-kubectl
+      run: kubectl get nodes --no-headers | wc -l
+      expect:
+        regex: "^[1-9][0-9]*$"
+
+    - id: standby-warm
+      name: 备集群已预热（checkout 3 副本就绪）
+      target: standby-kubectl
+      run: kubectl -n app get deployment checkout -o jsonpath='{.status.readyReplicas}'
+      expect:
+        equals: "3"
+
+    - id: gslb-healthy
+      name: GSLB 控制面可用
+      target: gslb
+      method: GET
+      path: /v1/health
+      expect:
+        status: 200
+
+  steps:
+    - id: scale-standby
+      name: 备集群扩容到生产容量
+      target: standby-kubectl
+      phase: switch
+      risk: medium
+      timeout: 5m
+      run: kubectl -n app scale deployment/checkout --replicas=9
+      rollback: kubectl -n app scale deployment/checkout --replicas=3
+      expect:
+        contains: "scaled"
+
+    - id: shift-10-percent
+      name: 切 10% 流量到备集群
+      target: gslb
+      phase: switch
+      risk: high
+      approval: true
+      method: POST
+      path: /v1/pools/checkout/weight
+      body: '{"primary": 90, "standby": 10}'
+      expect:
+        status: 200
+      rollback: |
+        curl -fsS -X POST -H "Authorization: Bearer ${GSLB_TOKEN}" \
+          -d '{"primary": 100, "standby": 0}' ${GSLB_BASE_URL}/v1/pools/checkout/weight
+
+    - id: verify-rollout
+      name: 备集群滚动更新完成、Pod 全部就绪
+      target: standby-kubectl
+      phase: verify
+      timeout: 5m
+      run: kubectl -n app rollout status deployment/checkout --timeout=4m
+      expect:
+        contains: "successfully rolled out"
+
+    - id: verify-pdb
+      name: PodDisruptionBudget 未被击穿
+      target: standby-kubectl
+      phase: verify
+      run: kubectl -n app get pdb checkout -o jsonpath='{.status.disruptionsAllowed}'
+      expect:
+        regex: "^[1-9][0-9]*$"
+
+    - id: verify-canary
+      name: 灰度期间业务探针正常
+      target: probe
+      phase: verify
+      method: GET
+      path: /health/deep
+      expect:
+        status: 200
+
+    - id: shift-full
+      name: 全量切流到备集群
+      target: gslb
+      phase: switch
+      risk: high
+      approval: true
+      method: POST
+      path: /v1/pools/checkout/weight
+      body: '{"primary": 0, "standby": 100}'
+      expect:
+        status: 200
+      rollback: |
+        curl -fsS -X POST -H "Authorization: Bearer ${GSLB_TOKEN}" \
+          -d '{"primary": 100, "standby": 0}' ${GSLB_BASE_URL}/v1/pools/checkout/weight
+
+    - id: verify-business
+      name: 核心交易链路可用
+      target: probe
+      phase: verify
+      method: GET
+      path: /health/deep
+      expect:
+        status: 200
+
+    - id: verify-pods-running
+      name: 备集群所有副本处于 Running
+      target: standby-kubectl
+      phase: verify
+      run: kubectl -n app get pods -l app=checkout --field-selector=status.phase=Running --no-headers | wc -l
+      expect:
+        regex: "^[3-9][0-9]*$"

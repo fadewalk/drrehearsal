@@ -184,6 +184,19 @@ steps:
 
 Execution pauses and prints the step name, then waits for Enter. `--yes` auto-approves (for CI), and the time spent waiting still counts toward RTO.
 
+## Cloud-native and traditional, one model
+
+The engine does not distinguish environments: one `Drill`, the same `preflight → switch → verify → rollback` phases, the same evidence chain. What differs is only which primitive sits behind a target.
+
+| Environment | Compute / control plane | Traffic | Data and proof |
+|---|---|---|---|
+| Traditional datacenter | `ssh` to VMs and hosts; `winrm` to Windows; `local` for `govc` and other CLIs | `http` to F5 / GSLB; `dig` via `local` to confirm the answer | `ssh` runs `sqlplus` or a database CLI; the `sql` primitive reads MySQL / PostgreSQL for write and replication proof |
+| Cloud-native | `local` + `kubectl` (one `KUBECONFIG` per target) for drain, scale and rollout | `http` to cloud GSLB / DNS / Ingress; `kubectl patch` to switch a Service backend | Managed databases use `sql` for read-side proof too; `expect.prometheus`, ready replicas and PDB are the assertions |
+
+There is no separate cloud-native DSL and no client-go or cloud SDK inside the binary: `kubectl`, `aws` and `curl` are commands, and `local` plus `http` already reach them. If an operation ever needs an SDK, that is the moment to consider a new primitive; until then it is just a new command.
+
+Two matching examples: [Kubernetes multi-cluster failover](https://github.com/fadewalk/drrehearsal/blob/main/examples/08-k8s-multi-cluster-failover.yaml) and [Oracle Data Guard switchover](https://github.com/fadewalk/drrehearsal/blob/main/examples/09-oracle-dataguard-switchover.yaml).
+
 ## Mapping real systems
 
 | System | Primitives | Key actions |

@@ -130,7 +130,7 @@ drrehearsal verify <run-id>                     # re-hash the evidence chain
 drrehearsal diff <run-a> <run-b>                # what drifted between two runs
 ```
 
-More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml), [Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml), [Windows AD failover](examples/05-windows-ad-failover.yaml), [Prometheus-gated cutover](examples/06-prometheus-gated.yaml), [two-person approval](examples/07-two-person-approval.yaml).
+More examples: [hello](examples/01-hello.yaml), [MySQL failover](examples/02-mysql-failover.yaml), [Kubernetes drain](examples/03-k8s-node-drain.yaml), [site switch](examples/04-site-switch.yaml), [Windows AD failover](examples/05-windows-ad-failover.yaml), [Prometheus-gated cutover](examples/06-prometheus-gated.yaml), [two-person approval](examples/07-two-person-approval.yaml), [Kubernetes multi-cluster failover](examples/08-k8s-multi-cluster-failover.yaml), [Oracle Data Guard switchover](examples/09-oracle-dataguard-switchover.yaml).
 
 ## The access model
 

@@ -1,0 +1,189 @@
+# Traditional core database: Oracle Data Guard switchover, the drill a bank's
+# change board actually asks for.
+#
+# There is no Oracle connector and no cgo. sqlplus over ssh is how Oracle
+# shops already run this, so the drill reuses the same primitive as every
+# other host: the difference is in the command, not in the transport.
+#
+# Success is read from the data dictionary, not from an exit code: the new
+# primary must be OPEN READ WRITE, the old one must be a PHYSICAL STANDBY
+# with managed recovery running, and the apply lag is captured as RPO
+# evidence.
+#
+# Required environment:
+#   OLD_PRIMARY_HOST, NEW_PRIMARY_HOST, OPS_SSH_KEY
+#
+#   drrehearsal plan examples/09-oracle-dataguard-switchover.yaml
+#   drrehearsal run  examples/09-oracle-dataguard-switchover.yaml
+#
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+
+metadata:
+  name: oracle-dataguard-switchover
+  title: Oracle Data Guard 主备切换
+  description: 检查主备角色与日志应用，主库转备库、备库升主并打开，验证读写与复制状态。
+  owner: dba
+  tags: [oracle, database, dataguard, p1]
+
+spec:
+  targets:
+    old-primary:
+      executor: ssh
+      host: ${OLD_PRIMARY_HOST}
+      user: oracle
+      privateKeyFile: ${OPS_SSH_KEY}
+
+    new-primary:
+      executor: ssh
+      host: ${NEW_PRIMARY_HOST}
+      user: oracle
+      privateKeyFile: ${OPS_SSH_KEY}
+
+  objectives:
+    rto: 15m
+    rpo: 0s
+
+  preflight:
+    - id: old-primary-is-primary
+      name: 旧主库当前角色为 PRIMARY
+      target: old-primary
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        set heading off feedback off pages 0
+        select database_role from v$database;
+        SQL
+      expect:
+        equals: "PRIMARY"
+
+    - id: standby-is-physical-standby
+      name: 备库当前角色为 PHYSICAL STANDBY
+      target: new-primary
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        set heading off feedback off pages 0
+        select database_role from v$database;
+        SQL
+      expect:
+        equals: "PHYSICAL STANDBY"
+
+    - id: standby-applying-logs
+      name: 备库日志应用进程在跑
+      target: new-primary
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        set heading off feedback off pages 0
+        select count(*) from v$managed_standby where process like 'MRP%';
+        SQL
+      expect:
+        regex: "^[1-9][0-9]*$"
+
+  steps:
+    - id: switchover-primary-to-standby
+      name: 旧主库降级为备库并挂载
+      target: old-primary
+      phase: switch
+      risk: high
+      approval: true
+      timeout: 5m
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        WHENEVER SQLERROR EXIT FAILURE
+        ALTER DATABASE COMMIT TO SWITCHOVER TO STANDBY WITH SESSION SHUTDOWN;
+        SQL
+        sleep 3
+        sqlplus -S / as sysdba <<'SQL'
+        WHENEVER SQLERROR EXIT FAILURE
+        STARTUP MOUNT;
+        SQL
+
+    - id: switchover-standby-to-primary
+      name: 备库升级为主库并打开
+      target: new-primary
+      phase: switch
+      risk: high
+      approval: true
+      timeout: 5m
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        WHENEVER SQLERROR EXIT FAILURE
+        ALTER DATABASE COMMIT TO SWITCHOVER TO PRIMARY WITH SESSION SHUTDOWN;
+        SQL
+        sleep 3
+        sqlplus -S / as sysdba <<'SQL'
+        WHENEVER SQLERROR EXIT FAILURE
+        ALTER DATABASE OPEN;
+        SQL
+
+    - id: verify-new-primary-open
+      name: 新主库处于 OPEN READ WRITE
+      target: new-primary
+      phase: verify
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        set heading off feedback off pages 0
+        select open_mode from v$database;
+        SQL
+      expect:
+        equals: "READ WRITE"
+
+    - id: verify-new-primary-role
+      name: 新主库角色为 PRIMARY
+      target: new-primary
+      phase: verify
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        set heading off feedback off pages 0
+        select database_role from v$database;
+        SQL
+      expect:
+        equals: "PRIMARY"
+
+    - id: verify-old-primary-is-standby
+      name: 旧主库已转为 PHYSICAL STANDBY
+      target: old-primary
+      phase: verify
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        set heading off feedback off pages 0
+        select database_role from v$database;
+        SQL
+      expect:
+        equals: "PHYSICAL STANDBY"
+
+    - id: verify-mrp-running
+      name: 旧主库（新备库）已启动日志应用
+      target: old-primary
+      phase: verify
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        set heading off feedback off pages 0
+        select count(*) from v$managed_standby where process like 'MRP%';
+        SQL
+      expect:
+        regex: "^[1-9][0-9]*$"
+
+    - id: record-rpo
+      name: 采集 apply lag，作为本次 RPO 证据
+      target: old-primary
+      phase: verify
+      continueOnError: true
+      run: |
+        sqlplus -S / as sysdba <<'SQL'
+        set heading off feedback off pages 0
+        select nvl(round(
+          extract(day from value) * 86400 +
+          extract(hour from value) * 3600 +
+          extract(minute from value) * 60 +
+          extract(second from value)), 0)
+        from v$dataguard_stats where name = 'apply lag';
+        SQL
+      expect:
+        regex: "^[0-9]+$"
+      measure:
+        rpo: "^(\\d+)$"
+
+# A switchover is symmetric: running this drill again from the other side (or
+# a dedicated switchback drill) is the rollback. There is deliberately no
+# automatic rollback command here — a half-reversed switchover is worse than a
+# clear stop with the evidence saying where it stopped.
