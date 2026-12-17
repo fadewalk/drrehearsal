@@ -185,6 +185,8 @@ steps:
 
 云原生没有另一套 DSL，也不需要在二进制里塞 client-go 或各家云 SDK：`kubectl`、`aws`、`curl` 都是命令，`local` 和 `http` 已经能触达。真遇到只有 SDK 才能表达的操作，再考虑加原语；在那之前它只是新命令。
 
+收敛也走同一套：`waitFor` 让 preflight / verify 步骤在时间窗内反复检查，滚动更新、GSLB 生效、复制追平都不用写 `sleep` 猜时间。示例 08 的探针与 Pod 数、示例 09 的 OPEN 状态和 MRP 进程都用了它。
+
 两份对照示例：[Kubernetes 双集群跨区切换](https://github.com/fadewalk/drrehearsal/blob/main/examples/08-k8s-multi-cluster-failover.yaml) 与 [Oracle Data Guard 主备切换](https://github.com/fadewalk/drrehearsal/blob/main/examples/09-oracle-dataguard-switchover.yaml)。
 
 ## 真实系统怎么映射

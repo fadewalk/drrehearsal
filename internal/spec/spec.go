@@ -184,6 +184,13 @@ type Step struct {
 	// RetryDelay is the pause between attempts. Defaults to 3s.
 	RetryDelay Duration `yaml:"retryDelay" json:"retryDelay"`
 
+	// WaitFor turns a failing preflight or verify assertion into a poll:
+	// the step keeps running every retryDelay until it passes or this time
+	// window runs out. Unlike retries it is bounded by time rather than by
+	// count, which is what waiting for a rollout, a DNS record or a replica
+	// to catch up actually looks like. It cannot be combined with retries.
+	WaitFor Duration `yaml:"waitFor" json:"waitFor,omitempty"`
+
 	// Parallel lets independent verify steps run at the same time. It is
 	// only meaningful on verify steps; a switch step is never parallelised
 	// because order is the point.

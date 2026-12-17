@@ -247,3 +247,177 @@ spec:
 		t.Fatal("expected validation error for parallel on a switch step")
 	}
 }
+
+// waitFor is retries for the world that converges on its own schedule: a
+// rollout finishes, a DNS record propagates, a replica catches up. The step
+// keeps polling until the assertion holds or the window closes.
+func TestWaitForPollsUntilReady(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ready")
+	d := mustParse(t, `
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+metadata:
+  name: wait-for
+spec:
+  targets:
+    sh:
+      executor: local
+  steps:
+    - id: probe
+      name: wait for replica
+      target: sh
+      phase: verify
+      waitFor: 3s
+      retryDelay: 20ms
+      run: |
+        if [ -f `+marker+` ]; then echo ready; else touch `+marker+`; echo warming; fi
+      expect:
+        equals: ready
+`)
+
+	var out bytes.Buffer
+	e := New(Options{EvidenceRoot: t.TempDir(), Out: &out, AutoApprove: true})
+	sum, err := e.Run(context.Background(), d)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	op := sum.Outcomes[0]
+	if op.Status != StatusPassed {
+		t.Fatalf("expected passed, got %s (%v)", op.Status, op.Err)
+	}
+	if op.Attempts != 2 {
+		t.Fatalf("expected 2 attempts, got %d", op.Attempts)
+	}
+	if !strings.Contains(out.String(), "still not ready") {
+		t.Fatalf("terminal output should show the wait:\n%s", out.String())
+	}
+	records, err := filepath.Glob(filepath.Join(sum.EvidenceDir, "*.json"))
+	if err != nil || len(records) == 0 {
+		t.Fatalf("no evidence records in %s (err=%v)", sum.EvidenceDir, err)
+	}
+	raw, err := os.ReadFile(records[0])
+	if err != nil {
+		t.Fatalf("read evidence: %v", err)
+	}
+	if !strings.Contains(string(raw), `"attempts": "2"`) {
+		t.Fatalf("evidence should record how many times the step polled:\n%s", raw)
+	}
+}
+
+func TestWaitForExpires(t *testing.T) {
+	d := mustParse(t, `
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+metadata:
+  name: wait-gives-up
+spec:
+  targets:
+    sh:
+      executor: local
+  steps:
+    - id: probe
+      name: never ready
+      target: sh
+      phase: verify
+      waitFor: 150ms
+      retryDelay: 30ms
+      run: echo warming
+      expect:
+        equals: ready
+`)
+
+	var out bytes.Buffer
+	e := New(Options{EvidenceRoot: t.TempDir(), Out: &out, AutoApprove: true})
+	started := time.Now()
+	sum, err := e.Run(context.Background(), d)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	op := sum.Outcomes[0]
+	if op.Status != StatusFailed {
+		t.Fatalf("expected failed, got %s (%v)", op.Status, op.Err)
+	}
+	if op.Attempts < 2 {
+		t.Fatalf("expected the step to be polled more than once, got %d attempt(s)", op.Attempts)
+	}
+	if elapsed := time.Since(started); elapsed < 120*time.Millisecond {
+		t.Fatalf("waitFor window was not honoured; run finished in %s", elapsed)
+	}
+}
+
+func TestWaitForValidation(t *testing.T) {
+	_, err := spec.Parse([]byte(`
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+metadata:
+  name: bad-wait
+spec:
+  targets:
+    sh:
+      executor: local
+  steps:
+    - id: flip
+      name: flip primary
+      target: sh
+      phase: switch
+      waitFor: 30s
+      run: echo flip
+`))
+	if err == nil || !strings.Contains(err.Error(), "waitFor") {
+		t.Fatalf("expected validation error for waitFor on a switch step, got %v", err)
+	}
+
+	_, err = spec.Parse([]byte(`
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+metadata:
+  name: both
+spec:
+  targets:
+    sh:
+      executor: local
+  steps:
+    - id: probe
+      name: probe
+      target: sh
+      phase: verify
+      idempotent: true
+      retries: 2
+      waitFor: 30s
+      run: echo ok
+`))
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("expected validation error for waitFor combined with retries, got %v", err)
+	}
+
+	d, err := spec.Parse([]byte(`
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+metadata:
+  name: preflight-wait
+spec:
+  targets:
+    sh:
+      executor: local
+  preflight:
+    - id: gate
+      name: wait for lag to reach zero
+      target: sh
+      waitFor: 2m
+      run: echo ok
+  steps:
+    - id: flip
+      name: flip primary
+      target: sh
+      phase: switch
+      run: echo flip
+`))
+	if err != nil {
+		t.Fatalf("waitFor should be allowed on preflight: %v", err)
+	}
+	if got := d.Spec.Preflight[0].WaitFor.Std(); got != 2*time.Minute {
+		t.Fatalf("preflight waitFor not parsed: got %s", got)
+	}
+}

@@ -161,13 +161,27 @@ preflight:
 | `idempotent` | bool | 声明这步重跑一次和跑一次结果相同 |
 | `retries` | int | 失败后额外重试次数，必须配 `idempotent: true` |
 | `retryDelay` | duration | 两次尝试之间的间隔，默认 3s |
+| `waitFor` | duration | 只用于 preflight / verify：断言没过就每 `retryDelay`（默认 5s）再查一次，直到通过或用完这个时间窗；不能与 `retries` 同用 |
 | `parallel` | bool | 允许和相邻的 verify 步骤同时跑，只能用在 verify 阶段 |
 
-三条规则不是随手加的：
+四条规则不是随手加的：
 
 - **重试必须挂在幂等步骤上。** 重跑一个"把主库降级"的步骤，等于把事故跑第二遍。没有 `idempotent: true` 的步骤写 `retries`，`validate` 直接报错。
 - **并行只对 verify 开放。** 切换步骤之间是有先后的，前一步造出后一步的前提；断言之间才是彼此独立的。
 - **每次重试各有各的超时。** `timeout: 30s` + `retries: 2` 意味着三次各 30 秒，不是三次共 30 秒。
+- **等待是时间窗，不是重试次数。** 滚动更新、GSLB 生效、主从追平什么时候完成由系统说了算。`waitFor: 2m` 表示"断言过了立刻往下走，最多等两分钟"；`retries` 是固定次数的重试预算，用在本来就幂等的动作上。两者不能混写，`validate` 会直接报错。
+
+```yaml
+- id: verify-rollout
+  phase: verify
+  waitFor: 2m          # 每 retryDelay 再查一次，直到断言成立或 2 分钟用完
+  retryDelay: 5s
+  run: kubectl -n app get pods -l app=checkout --field-selector=status.phase=Running --no-headers | wc -l
+  expect:
+    regex: "^[3-9][0-9]*$"
+```
+
+轮询了多少次记在证据的 `meta.attempts` 里；终端在最终行写 `after N attempts`。
 
 ### 风险与审批
 

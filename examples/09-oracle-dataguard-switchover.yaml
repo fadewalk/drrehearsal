@@ -119,6 +119,8 @@ spec:
       name: 新主库处于 OPEN READ WRITE
       target: new-primary
       phase: verify
+      waitFor: 1m
+      retryDelay: 3s
       run: |
         sqlplus -S / as sysdba <<'SQL'
         set heading off feedback off pages 0
@@ -155,6 +157,8 @@ spec:
       name: 旧主库（新备库）已启动日志应用
       target: old-primary
       phase: verify
+      waitFor: 2m
+      retryDelay: 5s
       run: |
         sqlplus -S / as sysdba <<'SQL'
         set heading off feedback off pages 0

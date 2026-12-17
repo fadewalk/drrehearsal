@@ -80,6 +80,11 @@ Versions follow [GitHub Releases](https://github.com/fadewalk/drrehearsal/releas
 
 This release deliberately does **not** add an OIDC/OTP approval service or keyless signing. The reason is in the next section, and it is not laziness: a ticket already gives real separation of duties on an air-gapped network, while OIDC needs an identity provider, callback URLs and key custody. Half of that is worse than none.
 
+### v0.5.1 — waiting for convergence (done)
+
+- `waitFor` on preflight / verify steps: when the assertion does not hold yet, poll every `retryDelay` (default 5s) until it passes or the window runs out. It is mutually exclusive with `retries` — one is a time window, the other an attempt budget — and the poll count lands in evidence `meta.attempts`
+- Examples 08 / 09 use `waitFor` for convergence checks (rollout readiness, PDB, GSLB probe, OPEN state, MRP process) instead of guessing with `sleep`
+
 ### v0.6 — external trust and layout
 
 - Optional approval service: OIDC / OTP identities, moving the name-to-fingerprint registry from a file into an authenticated service

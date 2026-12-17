@@ -227,6 +227,7 @@ steps:
 | `idempotent` | bool | running this step twice leaves the same state as running it once |
 | `retries` | int | extra attempts after a failure; requires `idempotent: true` |
 | `retryDelay` | duration | pause between attempts, default 3s |
+| `waitFor` | duration | preflight/verify only: keep polling every `retryDelay` (default 5s) until the assertion holds or this window runs out; cannot be combined with `retries` |
 | `parallel` | bool | may run alongside adjacent verify steps; verify phase only |
 
 - **Retries require an idempotent step.** Retrying a "demote the primary"
@@ -236,6 +237,24 @@ steps:
   one creates the precondition for the next; assertions are independent.
 - **Every attempt gets its own timeout.** `timeout: 30s` with `retries: 2`
   means three tries of 30 seconds each, not 30 seconds total.
+- **A wait is a window, not a count.** Rollouts, GSLB propagation and replica
+  catch-up finish on the system's schedule. `waitFor: 2m` means "move on as
+  soon as the assertion holds, give up after two minutes"; `retries` is a
+  fixed attempt budget for actions that are already idempotent. `validate`
+  rejects a step that sets both.
+
+```yaml
+- id: verify-rollout
+  phase: verify
+  waitFor: 2m          # re-check every retryDelay until the assertion holds or 2m is up
+  retryDelay: 5s
+  run: kubectl -n app get pods -l app=checkout --field-selector=status.phase=Running --no-headers | wc -l
+  expect:
+    regex: "^[3-9][0-9]*$"
+```
+
+The number of polls is stored as `meta.attempts` in the evidence record, and
+the terminal summary ends the line with `after N attempts`.
 
 ### risk and approval
 

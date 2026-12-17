@@ -9,6 +9,9 @@
 #   - two clusters, two kubeconfigs, two local targets
 #   - GSLB weights through HTTP, the same as a traditional GSLB
 #   - business truth through the probe, not through kubectl's exit code
+#   - convergence is waited for with waitFor: a step that is not ready yet is
+#     polled until its assertion holds, instead of sleeping a guessed number
+#     of seconds
 #
 # Required environment:
 #   PRIMARY_KUBECONFIG, STANDBY_KUBECONFIG, GSLB_BASE_URL, GSLB_TOKEN,
@@ -125,6 +128,7 @@ spec:
       name: PodDisruptionBudget 未被击穿
       target: standby-kubectl
       phase: verify
+      waitFor: 1m
       run: kubectl -n app get pdb checkout -o jsonpath='{.status.disruptionsAllowed}'
       expect:
         regex: "^[1-9][0-9]*$"
@@ -133,6 +137,8 @@ spec:
       name: 灰度期间业务探针正常
       target: probe
       phase: verify
+      waitFor: 2m
+      retryDelay: 5s
       method: GET
       path: /health/deep
       expect:
@@ -157,6 +163,8 @@ spec:
       name: 核心交易链路可用
       target: probe
       phase: verify
+      waitFor: 2m
+      retryDelay: 5s
       method: GET
       path: /health/deep
       expect:
@@ -166,6 +174,8 @@ spec:
       name: 备集群所有副本处于 Running
       target: standby-kubectl
       phase: verify
+      waitFor: 2m
+      retryDelay: 5s
       run: kubectl -n app get pods -l app=checkout --field-selector=status.phase=Running --no-headers | wc -l
       expect:
         regex: "^[3-9][0-9]*$"

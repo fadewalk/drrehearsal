@@ -195,6 +195,8 @@ The engine does not distinguish environments: one `Drill`, the same `preflight â
 
 There is no separate cloud-native DSL and no client-go or cloud SDK inside the binary: `kubectl`, `aws` and `curl` are commands, and `local` plus `http` already reach them. If an operation ever needs an SDK, that is the moment to consider a new primitive; until then it is just a new command.
 
+Convergence uses the same step model: `waitFor` makes a preflight or verify step keep checking within a time window, so rollouts, GSLB propagation and replication catch-up need no guessed `sleep`. Example 08 uses it for probes and Pod counts, example 09 for the OPEN state and the MRP process.
+
 Two matching examples: [Kubernetes multi-cluster failover](https://github.com/fadewalk/drrehearsal/blob/main/examples/08-k8s-multi-cluster-failover.yaml) and [Oracle Data Guard switchover](https://github.com/fadewalk/drrehearsal/blob/main/examples/09-oracle-dataguard-switchover.yaml).
 
 ## Mapping real systems

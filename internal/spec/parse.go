@@ -359,6 +359,17 @@ func Validate(d *Drill) error {
 			if s.RetryDelay < 0 {
 				add("%s: retryDelay cannot be negative", where)
 			}
+			if s.WaitFor < 0 {
+				add("%s: waitFor cannot be negative", where)
+			}
+			if s.WaitFor > 0 {
+				if s.Phase != PhasePreflight && s.Phase != PhaseVerify {
+					add("%s: waitFor is only allowed on preflight and verify steps, got phase %q", where, s.Phase)
+				}
+				if s.Retries > 0 {
+					add("%s: waitFor and retries cannot be combined; use waitFor for a time window or retries for a fixed count", where)
+				}
+			}
 			if s.Parallel && s.Phase != PhaseVerify {
 				add("%s: parallel is only allowed on verify steps, got phase %q", where, s.Phase)
 			}

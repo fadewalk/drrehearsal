@@ -412,13 +412,22 @@ func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, t
 		timeout = 5 * time.Minute
 	}
 
+	waitFor := s.WaitFor.Std()
 	attempts := s.Retries + 1
 	if attempts < 1 {
 		attempts = 1
 	}
 	delay := s.RetryDelay.Std()
 	if delay <= 0 {
-		delay = 3 * time.Second
+		if waitFor > 0 {
+			delay = 5 * time.Second
+		} else {
+			delay = 3 * time.Second
+		}
+	}
+	var waitDeadline time.Time
+	if waitFor > 0 {
+		waitDeadline = time.Now().Add(waitFor)
 	}
 
 	fmt.Fprintf(out, "  %s running…\n", text.Pad(label, 46))
@@ -427,8 +436,11 @@ func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, t
 	status := StatusError
 	var stepErr error
 
-attempts:
-	for attempt := 1; attempt <= attempts; attempt++ {
+	// retries is a fixed budget of attempts; waitFor is a time window that
+	// keeps polling until the assertion holds. The body is the same, the
+	// exit condition is not.
+loop:
+	for attempt := 1; ; attempt++ {
 		outcome.Attempts = attempt
 
 		// Each attempt gets its own timeout. Sharing one deadline across
@@ -455,7 +467,32 @@ attempts:
 			}
 		}
 
-		if status == StatusPassed || attempt == attempts {
+		if status == StatusPassed {
+			break
+		}
+
+		if waitFor > 0 {
+			if !time.Now().Before(waitDeadline) {
+				break
+			}
+			remaining := time.Until(waitDeadline)
+			pause := delay
+			if pause > remaining {
+				pause = remaining
+			}
+			fmt.Fprintf(out, "  %s still not ready (%s), next check in %s\n",
+				text.Pad(label, 46), brief(stepErr), round(pause))
+			select {
+			case <-parent.Done():
+				stepErr = fmt.Errorf("wait cancelled: %w", parent.Err())
+				status = StatusAborted
+				break loop
+			case <-time.After(pause):
+			}
+			continue
+		}
+
+		if attempt >= attempts {
 			break
 		}
 
@@ -466,7 +503,7 @@ attempts:
 		case <-parent.Done():
 			stepErr = fmt.Errorf("retry cancelled: %w", parent.Err())
 			status = StatusAborted
-			break attempts
+			break loop
 		case <-time.After(delay):
 		}
 	}
@@ -525,20 +562,27 @@ func brief(err error) string {
 
 func (e *Engine) record(ev *evidence.Writer, runID string, out Outcome) {
 	res := out.Result
-	if len(out.Approvals) > 0 {
-		meta := make(map[string]string, len(res.Meta)+2*len(out.Approvals)+1)
+	if len(out.Approvals) > 0 || out.Attempts > 1 {
+		meta := make(map[string]string, len(res.Meta)+2*len(out.Approvals)+2)
 		for k, v := range res.Meta {
 			meta[k] = v
 		}
-		meta["approvals"] = fmt.Sprintf("%d", len(out.Approvals))
-		for i, a := range out.Approvals {
-			meta[fmt.Sprintf("approval.%d.by", i+1)] = a.By
-			meta[fmt.Sprintf("approval.%d.at", i+1)] = a.At.UTC().Format(time.RFC3339)
-			if a.Fingerprint != "" {
-				meta[fmt.Sprintf("approval.%d.key", i+1)] = a.Fingerprint
-			}
-			if a.Via != "" {
-				meta[fmt.Sprintf("approval.%d.via", i+1)] = a.Via
+		// A polled step that only passed on attempt 12 should say so in the
+		// evidence, not just in terminal scrollback.
+		if out.Attempts > 1 {
+			meta["attempts"] = fmt.Sprintf("%d", out.Attempts)
+		}
+		if len(out.Approvals) > 0 {
+			meta["approvals"] = fmt.Sprintf("%d", len(out.Approvals))
+			for i, a := range out.Approvals {
+				meta[fmt.Sprintf("approval.%d.by", i+1)] = a.By
+				meta[fmt.Sprintf("approval.%d.at", i+1)] = a.At.UTC().Format(time.RFC3339)
+				if a.Fingerprint != "" {
+					meta[fmt.Sprintf("approval.%d.key", i+1)] = a.Fingerprint
+				}
+				if a.Via != "" {
+					meta[fmt.Sprintf("approval.%d.via", i+1)] = a.Via
+				}
 			}
 		}
 		res.Meta = meta
