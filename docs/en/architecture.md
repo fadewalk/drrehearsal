@@ -117,6 +117,6 @@ Full reasoning lives in [Design notes](/en/design).
 | Read-only web UI, never a write UI | the console is for people who did not run the drill; anything that changes state belongs in the terminal, where evidence is written |
 | YAML, not a UI-owned definition | drills must be reviewed next to runbooks and Terraform; UI ownership breaks that workflow |
 | Hash chain plus optional signature | the chain catches edits, the signature catches truncation and says who. Signing stays opt-in because key management is a decision, not a default |
-| Tickets, not a built-in approval service | a ticket plus a trust list gives real separation of duties on an air-gapped network, with no identity provider. OIDC/OTP becomes an optional backend in v0.6, never a default dependency |
+| Tickets, not a built-in approval service | a ticket plus a trust list gives real separation of duties on an air-gapped network, with no identity provider. OIDC/OTP becomes an optional backend in v0.8, never a default dependency |
 | The trust list is a file, not a database | who may approve is a change-management fact that belongs to the organisation's existing system; the tool verifies signatures, it does not issue identities. The file has to live where the operator cannot edit it, and the docs say so |
 | No branching or loops | sequence plus gates already expresses a real switchover; DAGs are a different product |

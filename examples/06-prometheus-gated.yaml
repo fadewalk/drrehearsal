@@ -18,6 +18,7 @@ metadata:
   description: 切换后不靠人眼看日志，而是让 Prometheus 证明副本、错误率和队列都到位。
   owner: sre
   tags: [search, ha, observability]
+  drillLevel: L2
   compliance:
     - framework: 等保2.0
       level: "三级"
@@ -46,6 +47,21 @@ spec:
   objectives:
     rto: 90s
     rpo: 5s
+
+  # An observability gate with no probe at all: the guard is the Prometheus
+  # assertion itself. If the error ratio is already too high before the switch,
+  # the switch is refused; --override-guard error-budget-ok passes on purpose
+  # and records it.
+  guards:
+    - id: error-budget-ok
+      description: 切流前错误率必须低于 5%
+      target: edge
+      expect:
+        prometheus:
+          url: ${DRILL_PROM_URL}
+          query: sum(rate(http_requests_total{job="search",code=~"5.."}[5m])) / sum(rate(http_requests_total{job="search"}[5m]))
+          compare: lt
+          value: 0.05
 
   preflight:
     - id: control-api-alive

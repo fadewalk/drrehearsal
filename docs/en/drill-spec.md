@@ -32,6 +32,7 @@ metadata:
   assumptions:                        # optional, what the drill takes for granted
     - standby capacity equals production
   confidence: high                    # optional: high | medium | low
+  drillLevel: L2                      # optional: L1 | L2 | L3 | L4 (maturity ladder)
 
 spec:
   targets: {...}
@@ -437,6 +438,30 @@ guards:
 
 Fields are the same probe fields a step uses: `target` is required, `run` or
 `method` is needed, and `path` `body` `headers` `expect` `timeout` are optional.
+
+A guard can also be a pure **observability gate**: no probe command, only a
+Prometheus assertion. The engine runs `true` as a no-op probe and the number
+from Prometheus decides:
+
+```yaml
+guards:
+  - id: error-budget-ok
+    description: error ratio must stay under 5% before the switch
+    target: edge          # any target (local recommended); the assertion needs no probe
+    expect:
+      prometheus:
+        url: ${PROM_URL}
+        query: sum(rate(http_requests_total{code=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))
+        compare: lt
+        value: 0.05
+```
+
+When both `run` and `method` are empty, `expect.prometheus` is required;
+`validate` rejects the guard otherwise.
+
+`metadata.drillLevel` places the drill on the L1–L4 maturity ladder: `L1`
+tabletop walkthrough, `L2` announced failover, `L3` unannounced failover, `L4`
+game day with injected faults. Metadata only; `plan` and `brief` surface it.
 
 - Each guard is recorded in the evidence chain under `phase: guard` with step id
   `guard:<id>`; guards are not counted in the step pass rate

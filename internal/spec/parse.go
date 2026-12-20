@@ -270,6 +270,11 @@ func Validate(d *Drill) error {
 	default:
 		add("metadata.confidence must be high, medium, low or empty, got %q", d.Metadata.Confidence)
 	}
+	switch d.Metadata.DrillLevel {
+	case "", LevelL1, LevelL2, LevelL3, LevelL4:
+	default:
+		add("metadata.drillLevel must be L1, L2, L3, L4 or empty, got %q", d.Metadata.DrillLevel)
+	}
 	for name, seg := range d.Spec.Objectives.RTOSegments {
 		switch name {
 		case SegmentPrepare, SegmentAuthorize, SegmentSwitch, SegmentVerify:
@@ -441,8 +446,11 @@ func Validate(d *Drill) error {
 		} else if _, ok := d.Spec.Targets[g.Target]; !ok {
 			add("%s: unknown target %q", where, g.Target)
 		}
-		if g.Run == "" && g.Method == "" {
-			add("%s: needs run (command) or method (HTTP)", where)
+		// A guard may also be a pure observability gate: no probe command or
+		// HTTP call, only a Prometheus assertion. checkGuards runs "true" as a
+		// no-op probe so the assertion still has an outcome to be graded on.
+		if g.Run == "" && g.Method == "" && !(g.Expect != nil && g.Expect.Prometheus != nil) {
+			add("%s: needs run (command), method (HTTP) or expect.prometheus (observability gate)", where)
 		}
 		if g.Timeout < 0 {
 			add("%s: timeout cannot be negative", where)

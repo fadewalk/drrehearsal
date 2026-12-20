@@ -1,0 +1,22 @@
+# A readiness gate for CI. Before a release is promoted, the drill must show:
+# a passing run inside the last 14 days, the latest run clean, measured RTO
+# inside the drill's own objective, a passing verify step, signed evidence and
+# at least one declared guard.
+#
+#   drrehearsal policy examples/04-site-switch.yaml \
+#       --policy examples/policies/production-gate.yaml
+#
+# Exit code is non-zero on any failed rule, so it drops straight into a
+# workflow step. Drop requireSigned for teams that have not adopted signing.
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Policy
+metadata:
+  name: production-dr-gate
+rules:
+  window: 14d
+  minPassed: 1
+  latestMustPass: true
+  mustMeetObjective: true
+  requireVerify: true
+  requireSigned: true
+  requireGuards: true

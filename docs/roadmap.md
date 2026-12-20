@@ -96,7 +96,16 @@
 - `status <drill|dir>`：按 owner 与上次成功演练时间列出过期 / 从未通过的剧本（`--max-age`、`--fail-on-stale`、`--format json`）；`plan --live` 只跑只读 preflight 检查漂移
 - `report <run-id> --framework dora|fca|nist-csf`：把单次运行映射到 DORA、FCA PS21/3、NIST CSF 2.0 Recover 的「要求 → 证据」对照。它是指示性映射，不是法律意见
 
-### v0.7 — 外部信任与版式
+### v0.7 — 门禁、分级与可观测性（已完成）
+
+把「演练能跑」推进到「演练能当上线门禁」，并把这轮调研里另外三股做法落进 CLI：
+
+- `drrehearsal policy <drill> [--policy file]`：按策略判定最近的演练历史——窗口内是否有通过记录（`window` / `minPassed`）、最近一次是否通过（`latestMustPass`）、实测 RTO 是否在剧本目标内（`mustMeetObjective`）或绝对上限内（`maxRTO`）、通过的那次是否有 verify 步骤（`requireVerify`）、证据链是否签名且验得过（`requireSigned`）、剧本是否声明 guard（`requireGuards`）。每条规则输出 `ok`/`FAIL` 与依据数字，`--format json` 供流水线消费，任一失败退出码非 0；示例见 `examples/policies/production-gate.yaml`
+- `metadata.drillLevel: L1–L4`：演练成熟度阶梯（L1 桌面推演 / L2 预告切换 / L3 不预告切换 / L4 带故障注入的 game day），`plan` 文本与 JSON 都会展示
+- `drrehearsal brief <drill> [--window …]`：L3 惊喜演练的可分享通告——负责人、级别、窗口、目标、步骤与审批数量，不含任何命令、路径或 URL，也不需要凭据
+- guard 支持纯 `expect.prometheus` 可观测性门控：不写探针命令，切流前由 Prometheus 的错误率断言决定是否放行；失败同样拒绝下一步并回滚，`--override-guard` 同样留痕
+
+### v0.8 — 外部信任与版式
 
 - 可选审批服务：OIDC / OTP 出带外身份，把「姓名 → 指纹」的登记从文件搬到有认证的服务上
 - keyless 签名（Sigstore / cosign）与透明日志，解决公钥分发和长期可验证性；需要 OIDC 身份与公共日志服务

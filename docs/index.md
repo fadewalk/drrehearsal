@@ -41,6 +41,9 @@ features:
   - icon: 🖥️
     title: 控制台只读，角色分明
     details: viewer 看运行与报告，auditor 才能看链校验和原始证据；不开令牌只许回环访问，每个请求都写审计日志。
+  - icon: 🚦
+    title: 上线门禁与可观测性护栏
+    details: drrehearsal policy 按窗口、最近一次结果、RTO 目标、verify 步骤、签名与 guard 判定最近的演练历史，不满足就卡住流水线；guard 可以只写一条 Prometheus 断言，错误率超标就拒绝切流。
 ---
 
 <div class="dr-strip">
@@ -99,4 +102,4 @@ evidence  ~/.drrehearsal/evidence/20261213-214012-9f3c
 4. [剧本规范](/drill-spec)：字段、阶段语义、断言、变量展开。
 5. [证据链](/evidence)：审计到底看什么，哈希链怎么校验。
 
-> 当前版本 v0.1.x，文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。版本以 GitHub Releases 为准。
+> 当前版本 v0.7，文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。版本以 GitHub Releases 为准。

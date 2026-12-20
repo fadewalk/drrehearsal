@@ -102,3 +102,65 @@ func TestValidateDuplicateGuardID(t *testing.T) {
 		t.Fatalf("err = %v, want duplicate guard id", err)
 	}
 }
+
+// A guard may be a pure observability gate: no probe command, only a
+// Prometheus assertion. A guard with neither is still rejected.
+func TestParsePrometheusOnlyGuard(t *testing.T) {
+	raw := `
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+metadata:
+  name: obs-gated
+  drillLevel: L3
+spec:
+  targets:
+    box:
+      executor: local
+  guards:
+    - id: error-budget
+      target: box
+      expect:
+        prometheus:
+          url: http://prom:9090
+          query: sum(rate(x[5m]))
+          compare: lt
+          value: 0.05
+  steps:
+    - id: s1
+      target: box
+      run: echo hi
+`
+	d, err := Parse([]byte(raw))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(d.Spec.Guards) != 1 || d.Spec.Guards[0].Run != "" || d.Spec.Guards[0].Expect.Prometheus == nil {
+		t.Fatalf("guard = %+v", d.Spec.Guards)
+	}
+	if d.Metadata.DrillLevel != LevelL3 || LevelName(d.Metadata.DrillLevel) != "unannounced failover" {
+		t.Fatalf("drillLevel = %q", d.Metadata.DrillLevel)
+	}
+
+	if _, err := Parse([]byte(strings.Replace(raw, "drillLevel: L3", "drillLevel: L9", 1))); err == nil || !strings.Contains(err.Error(), "drillLevel") {
+		t.Fatalf("bad drillLevel error = %v", err)
+	}
+	empty := `apiVersion: drrehearsal.dev/v1alpha1
+kind: Drill
+metadata:
+  name: obs-gated
+spec:
+  targets:
+    box:
+      executor: local
+  guards:
+    - id: bare
+      target: box
+  steps:
+    - id: s1
+      target: box
+      run: echo hi
+`
+	if _, err := Parse([]byte(empty)); err == nil || !strings.Contains(err.Error(), "expect.prometheus") {
+		t.Fatalf("empty guard error = %v", err)
+	}
+}

@@ -111,7 +111,16 @@ verified" as a first-class fact (runbook drift).
   FCA PS21/3 and NIST CSF 2.0 Recover requirement-by-requirement. It is an
   indicator mapping, not legal advice
 
-### v0.7 — external trust and layout
+### v0.7 — gates, maturity levels and observability (done)
+
+Moves the tool from "a drill can run" to "a drill can gate a release", and lands the other three threads from the 2026 survey in the CLI:
+
+- `drrehearsal policy <drill> [--policy file]`: grades recent drill history — a passing run inside the window (`window` / `minPassed`), the latest run clean (`latestMustPass`), measured RTO inside the drill objective (`mustMeetObjective`) or an absolute cap (`maxRTO`), a passing verify step (`requireVerify`), signed and self-consistent evidence (`requireSigned`), declared guards (`requireGuards`). Each rule prints `ok`/`FAIL` with the number behind it; `--format json` is for pipelines and any failed rule exits non-zero. Example: `examples/policies/production-gate.yaml`
+- `metadata.drillLevel: L1–L4`: the maturity ladder (L1 tabletop, L2 announced failover, L3 unannounced failover, L4 game day with injected faults), surfaced by `plan` text and JSON
+- `drrehearsal brief <drill> [--window …]`: a shareable announcement for an L3 surprise drill — owner, level, window, targets, step and approval counts, no commands, paths or URLs, and no credentials needed
+- Guards accept a pure `expect.prometheus` observability gate: no probe command, the switch is allowed or refused by a Prometheus error-ratio assertion; a failing gate still blocks the next switch and rolls back, and `--override-guard` still records the override
+
+### v0.8 — external trust and layout
 
 - Optional approval service: OIDC / OTP identities, moving the name-to-fingerprint registry from a file into an authenticated service
 - Keyless signing (Sigstore / cosign) with a transparency log, for key distribution and long-term verifiability; needs OIDC identity and a public log

@@ -33,6 +33,33 @@ const (
 	PhaseGuard = "guard"
 )
 
+// Drill maturity rungs, from a tabletop walkthrough to a game day with
+// injected faults. AWS's four-step resilience ladder names the same idea:
+// each rung adds realism, and a team should know which rung a drill is on
+// before trusting what it proves. Metadata only: the engine never branches
+// on the level.
+const (
+	LevelL1 = "L1" // tabletop walkthrough, no production change
+	LevelL2 = "L2" // announced failover in a scheduled window
+	LevelL3 = "L3" // unannounced failover: only the window is shared beforehand
+	LevelL4 = "L4" // game day with injected faults and degraded dependencies
+)
+
+// LevelName returns a short human label for a drill level.
+func LevelName(level string) string {
+	switch level {
+	case LevelL1:
+		return "tabletop"
+	case LevelL2:
+		return "announced failover"
+	case LevelL3:
+		return "unannounced failover"
+	case LevelL4:
+		return "game day"
+	}
+	return ""
+}
+
 // Risk levels drive approval and blast-radius warnings.
 const (
 	RiskLow    = "low"
@@ -64,6 +91,10 @@ type Metadata struct {
 	// medium or low. Regulators now ask for a confidence rating alongside
 	// testing output, not only a pass/fail.
 	Confidence string `yaml:"confidence" json:"confidence,omitempty"`
+	// DrillLevel places the drill on the L1–L4 maturity ladder (see the
+	// Level* constants). Optional; plan and brief surface it so a reader knows
+	// how much realism the evidence behind it carries.
+	DrillLevel string `yaml:"drillLevel" json:"drillLevel,omitempty"`
 }
 
 // Compliance maps a drill to an external control framework. This is metadata

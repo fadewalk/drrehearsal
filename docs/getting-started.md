@@ -133,6 +133,44 @@ steps:
 - `drrehearsal status drills/ --fail-on-stale`：按每个剧本上次成功演练的时间排队，超过 `--max-age`（默认 90d）或从未通过就返回非 0
 - `drrehearsal plan drills/xx.yaml --live`：只执行只读的 `preflight` 步骤，看环境还是不是剧本假设的样子，不碰任何 `steps`
 
+### 上线门禁：`drrehearsal policy`
+
+演练通过只说明"那次成功过"。上线前真正要回答的是"最近有没有成功、是不是在目标内、证据签没签名"。`policy` 把这些写成一组可失败的规则：
+
+```yaml
+# drills/production-gate.yaml
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Policy
+metadata:
+  name: production-dr-gate
+rules:
+  window: 14d               # 窗口内必须有通过记录（支持 30d / 2w 这类写法）
+  minPassed: 1              # 窗口内至少几次通过
+  latestMustPass: true      # 最近一次不能是失败
+  mustMeetObjective: true   # 实测 RTO ≤ spec.objectives.rto
+  maxRTO: 10m               # 可选：独立于剧本的绝对上限
+  requireVerify: true       # 通过的那次必须有 verify 步骤通过
+  requireSigned: true       # 证据链带签名且验得过
+  requireGuards: true       # 剧本声明了 guard
+```
+
+```yaml
+- name: DR readiness gate
+  run: drrehearsal policy drills/site-switch.yaml --policy drills/production-gate.yaml --db runs.db
+```
+
+省略 `--policy` 时用内置默认规则（30 天内通过、最近一次通过、RTO 在目标内、有 verify 步骤）。每条规则输出一行 `ok` / `FAIL` 与证据数字，`--format json` 给其他系统消费；任何一条不满足退出码非 0。
+
+### 惊喜演练（L3）的通告：`brief`
+
+`metadata.drillLevel` 标出剧本在 L1–L4 成熟度阶梯上的位置（L1 桌面推演 / L2 预告切换 / L3 不预告切换 / L4 带故障注入的 game day）。L3 演练只提前公布时间窗、不提前下发步骤命令：
+
+```bash
+drrehearsal brief drills/site-switch.yaml --window "2026-12-21 02:00-04:00 CST"
+```
+
+`brief` 只读剧本结构，输出负责人、级别、窗口、涉及的系统、步骤与审批数量，不包含任何命令、路径或 URL，也不需要凭据（含 `${VAR}` 密钥占位符的剧本可直接运行）。
+
 ## 状态放在哪
 
 默认都在 `~/.drrehearsal/`：

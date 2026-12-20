@@ -58,6 +58,8 @@ drrehearsal 补的就是这一层：
 - **改之前先问系统。** `spec.guards` 是每个 `switch` 步之前执行的只读不变式探针：如果"至少一个站点还在服务"不再成立，下一步切换被拒绝、已完成的步骤回滚；`--override-guard` 允许显式放行，并把覆盖写进证据。
 - **别的工具也读得懂的证明。** `export --format in-toto` 产出 in-toto Statement v1（subject 是证据链头哈希），带 `--key` 时套 DSSE 签名信封；`verify-attestation` 不依赖本工具即可校验。
 - **节奏，不是一年一度。** RTO 拆成 `prepare / authorize / switch / verify` 四段，可对单段设目标；`metadata.confidence` 与 `metadata.assumptions` 随运行落盘；`status` 列出该复测的剧本；`plan --live` 只跑只读 preflight 查漂移；`report --framework dora|fca|nist-csf` 把一次运行映射到对应的合规要求。
+- **门禁，不是一份报告。** `drrehearsal policy` 按策略给最近的演练历史打分——窗口内有通过记录、最近一次通过、RTO 在目标内、有 verify 步骤、证据签名且通过校验、剧本声明 guard——不满足就退出非 0，直接卡住上线。
+- **有梯度的真实感。** `metadata.drillLevel` 标出 L1–L4 阶梯；`drrehearsal brief` 为不预告（L3）演练打印可分享通告，只给窗口与范围、不给命令；guard 可以只写一条 Prometheus 断言（`expect.prometheus`），错误率超标就拒绝切流。
 
 ## 一个真实的演练
 
@@ -195,6 +197,8 @@ drrehearsal run <drill.yaml> --approval alice.json --approval bob.json --trust a
 drrehearsal run <drill.yaml> --override-guard id   带失败的 guard 继续（写入证据）
 drrehearsal list [--limit N]               最近的运行
 drrehearsal status drills/ [--max-age 90d] [--fail-on-stale]   每个剧本上次通过的记录
+drrehearsal policy <drill.yaml> [--policy 文件] [--format json]   按上线门禁策略判定最近的演练历史
+drrehearsal brief <drill.yaml> [--window "…"]   不含步骤命令的 L3 惊喜演练通告
 drrehearsal report <run-id> [--html path]  终端摘要或单文件 HTML
 drrehearsal report <run-id> --framework dora|fca|nist-csf      要求到证据的合规映射
 drrehearsal verify <run-id> [--pub key.pub]  重算证据链；校验签名
@@ -245,11 +249,9 @@ drrehearsal version                        版本
 
 ## 状态
 
-v0.5，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
+v0.7，可用。文档格式是 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
 
-v0.6，可用。文档格式是 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
-
-v0.6 加的是护栏、跨工具证明和节奏：`spec.guards` 在不变式不再成立时拒绝下一步切换；`export --format in-toto` 把一次运行变成 in-toto 证明（带 `--key` 生成 DSSE 签名信封）；RTO 拆成 prepare/authorize/switch/verify 四段；`status` 与 `plan --live` 找出该复测或已漂移的剧本；`report --framework` 把运行映射到 DORA、FCA PS21/3 或 NIST CSF 2.0。下一步是 keyless 签名（Sigstore/cosign）加透明日志、OIDC/OTP 审批服务和固定版式 PDF 包，都放到 v0.7 真做，不在这里糊一个假的。
+v0.7 加的是门禁、成熟度分级与可观测性：`drrehearsal policy` 按上线策略判定最近的演练历史（窗口、最近一次结果、RTO 目标、verify 步骤、签名、guard），不满足就退出非 0；`metadata.drillLevel` 把剧本放到 L1–L4 阶梯；`drrehearsal brief` 打印只含窗口与范围、不含命令的 L3 通告；guard 可以只写一条 `expect.prometheus` 断言。仍然不做：keyless 签名（Sigstore/cosign）加透明日志、OIDC/OTP 审批服务和固定版式 PDF 包，都放到 v0.8 真做，不在这里糊一个假的。
 
 ## 构建
 

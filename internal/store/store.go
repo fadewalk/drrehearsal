@@ -425,6 +425,29 @@ func (s *Store) LatestPassedRun(drillName string) (Run, bool, error) {
 	 FROM runs WHERE drill_name=? AND status='passed' ORDER BY started_at DESC LIMIT 1`, drillName)
 }
 
+// RunsSince returns a drill's runs started at or after t, newest first. A
+// policy gate grades the recent history as a whole, not one hand-picked run.
+func (s *Store) RunsSince(drillName string, since time.Time) ([]Run, error) {
+	rows, err := s.db.Query(
+		s.sql(`SELECT id, drill_name, drill_title, status, started_at, finished_at,
+		        rto_ms, rpo_ms, total, passed, failed, evidence_dir
+		 FROM runs WHERE drill_name=? AND started_at >= ? ORDER BY started_at DESC`), drillName, ts(since))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Run
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // LaterPassedRun reports whether a drill passed again after the given time,
 // which is what "remediation was re-tested" looks like in the index.
 func (s *Store) LaterPassedRun(drillName string, after time.Time) (Run, bool, error) {

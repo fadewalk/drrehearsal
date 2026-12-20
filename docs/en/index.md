@@ -41,6 +41,9 @@ features:
   - icon: 🖥️
     title: A read-only console with roles
     details: A viewer reads runs and reports; an auditor also reads chain checks and raw evidence. Without a token only loopback is served, and every request is audited.
+  - icon: 🚦
+    title: Release gates and observability guardrails
+    details: drrehearsal policy grades recent drill history by window, latest outcome, RTO objective, verify steps, signature and guards, and blocks the pipeline otherwise; a guard can be a bare Prometheus assertion that refuses the switch when the error budget is burning.
 ---
 
 <div class="dr-strip">
@@ -99,4 +102,4 @@ They compose. Use a chaos tool to find the weakness; use drrehearsal to practise
 4. [Drill spec](/en/drill-spec): fields, phase semantics, assertions, variable expansion.
 5. [Evidence](/en/evidence): what an auditor actually looks at, and how the chain is verified.
 
-> Current release is v0.1.x. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line. Versions follow GitHub Releases.
+> Current release is v0.7. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line. Versions follow GitHub Releases.

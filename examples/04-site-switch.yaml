@@ -24,6 +24,7 @@ metadata:
     - framework: JR/T 0168-2020
       level: "6"
   confidence: high
+  drillLevel: L2
   assumptions:
     - 北京机房容量按生产 1:1 预热，验证按 5 分钟窗口统计
     - 权威 DNS TTL 已提前调低到 60s

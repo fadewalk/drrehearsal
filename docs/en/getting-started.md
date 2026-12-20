@@ -133,6 +133,44 @@ Two checks that fit a scheduled job:
 - `drrehearsal status drills/ --fail-on-stale` lists each drill by its last passing run and exits non-zero when one is older than `--max-age` (default 90d) or never passed
 - `drrehearsal plan drills/xx.yaml --live` runs only the read-only `preflight` steps to see whether the environment still matches what the drill assumes, without touching `steps`
 
+### The release gate: `drrehearsal policy`
+
+A passing drill says that one run succeeded. Before a release the question is sharper: did a run pass recently, inside the objective, with signed evidence? `policy` turns those questions into rules that can fail a build:
+
+```yaml
+# drills/production-gate.yaml
+apiVersion: drrehearsal.dev/v1alpha1
+kind: Policy
+metadata:
+  name: production-dr-gate
+rules:
+  window: 14d               # a passing run must fall inside the window (30d, 2w, 12h …)
+  minPassed: 1              # how many passing runs the window needs
+  latestMustPass: true      # the most recent run cannot be a failure
+  mustMeetObjective: true   # measured RTO ≤ spec.objectives.rto
+  maxRTO: 10m               # optional absolute cap independent of the drill
+  requireVerify: true       # the passing run must include a passing verify step
+  requireSigned: true       # evidence chain signed and self-consistent
+  requireGuards: true       # the drill declares at least one guard
+```
+
+```yaml
+- name: DR readiness gate
+  run: drrehearsal policy drills/site-switch.yaml --policy drills/production-gate.yaml --db runs.db
+```
+
+Without `--policy` the built-in default applies (passing run in 30 days, latest run clean, RTO inside the objective, a verify step present). Every rule prints one `ok` / `FAIL` line with the number behind it; `--format json` is for other systems, and any failed rule exits non-zero.
+
+### Announcing an unannounced drill (L3): `brief`
+
+`metadata.drillLevel` places a drill on the L1–L4 maturity ladder: `L1` tabletop walkthrough, `L2` announced failover, `L3` unannounced failover, `L4` game day with injected faults. An L3 drill shares only its window beforehand, not the step commands:
+
+```bash
+drrehearsal brief drills/site-switch.yaml --window "2026-12-21 02:00-04:00 CST"
+```
+
+`brief` reads the drill structure only: owner, level, window, targets, step and approval counts — no commands, paths or URLs. It needs no credentials, so it runs on drills that reference `${VAR}` secrets.
+
 ## Where state lives
 
 Everything defaults to `~/.drrehearsal/`:

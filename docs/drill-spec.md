@@ -39,6 +39,7 @@ spec:
 | `compliance` | 否 | 映射到外部控制框架（框架名 + 级别）。引擎不解释，审计人员看 |
 | `assumptions` | 否 | 这次演练的计时与通过标准默认成立的前提，逐条写出来 |
 | `confidence` | 否 | 负责人的置信度评级：`high` / `medium` / `low`，进报告与合规映射 |
+| `drillLevel` | 否 | 演练成熟度阶梯：`L1` 桌面推演 / `L2` 预告切换 / `L3` 不预告切换 / `L4` 带故障注入的 game day。仅元数据，`plan` 与 `brief` 会展示 |
 
 `compliance` 是刻意设计的：它把"这次演练对应哪条合规要求"写进文件，而不是写在某个 Excel 里。`assumptions` 和 `confidence` 是给读报告的人看的：数字离开前提就没有意义，所以把前提和"这个结果有多可信"一起写进运行记录。
 
@@ -338,6 +339,23 @@ guards:
 ```
 
 字段与 step 的探针部分相同：`target` 必填，`run` 或 `method` 至少一个，可选 `path` `body` `headers` `expect` `timeout`。
+
+guard 也可以是一道**纯可观测性门控**：不写探针命令，只留一条 Prometheus 断言。引擎用 `true` 作为空探针，判定完全交给监控系统：
+
+```yaml
+guards:
+  - id: error-budget-ok
+    description: 切流前错误率必须低于 5%
+    target: edge          # 任意目标（推荐 local），断言本身不需要探针
+    expect:
+      prometheus:
+        url: ${PROM_URL}
+        query: sum(rate(http_requests_total{code=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))
+        compare: lt
+        value: 0.05
+```
+
+当 `run` 与 `method` 都为空时，必须带 `expect.prometheus`，否则 `validate` 报错。
 
 - 每个 guard 都以 `phase: guard` 记入证据链，步骤 id 是 `guard:<id>`，不算进步骤通过率
 - 失败时演练停在下一个 switch 之前：之前的切换进回滚，之后的切换不执行

@@ -59,6 +59,8 @@ drrehearsal is that missing layer:
 - **Guards before every change.** `spec.guards` are read-only invariant probes checked before each `switch` step. If "at least one site still serves" no longer holds, the next switch is refused and completed steps roll back; `--override-guard` lets an operator pass on purpose and writes the override into evidence.
 - **Proof other tools can read.** `export --format in-toto` emits an in-toto Statement v1 whose subject is the evidence chain head, optionally wrapped in a DSSE envelope signed with your Ed25519 key; `verify-attestation` checks it without trusting the tool that produced it.
 - **A rhythm, not an annual event.** RTO is split into `prepare / authorize / switch / verify` with optional per-segment targets; `metadata.confidence` and `metadata.assumptions` travel with the run; `status` lists drills overdue for a passing run; `plan --live` runs only the read-only preflight steps to catch drift; `report --framework dora|fca|nist-csf` maps a run onto the requirement it evidences.
+- **A gate, not a report.** `drrehearsal policy` grades recent history against a policy — passing run in the window, latest run clean, RTO inside the objective, verify present, signed evidence, guards declared — and exits non-zero when a release should not ship.
+- **Graded realism.** `metadata.drillLevel` places a drill on the L1–L4 ladder; `drrehearsal brief` prints a shareable announcement for an unannounced (L3) drill with the window and scope but none of the commands; a guard can be a bare Prometheus assertion (`expect.prometheus`) that stops the switch when the error budget is burning.
 
 ## A real drill
 
@@ -197,6 +199,8 @@ drrehearsal run <drill.yaml> --approval alice.json --approval bob.json --trust a
 drrehearsal run <drill.yaml> --override-guard id   continue past a failed guard (recorded)
 drrehearsal list [--limit N]               recent runs
 drrehearsal status drills/ [--max-age 90d] [--fail-on-stale]   last passing run per drill
+drrehearsal policy <drill.yaml> [--policy file] [--format json]   grade recent runs against a release gate
+drrehearsal brief <drill.yaml> [--window "…"]   shareable L3 announcement without step commands
 drrehearsal report <run-id> [--html path]  terminal or single-file HTML
 drrehearsal report <run-id> --framework dora|fca|nist-csf      requirement-to-evidence mapping
 drrehearsal verify <run-id> [--pub key.pub]   re-hash the chain; check the signature
@@ -247,9 +251,9 @@ Full documentation, in Chinese and English: **<https://fadewalk.github.io/drrehe
 
 ## Status
 
-v0.6, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
+v0.7, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
 
-v0.6 adds guardrails, cross-tool proof and cadence: `spec.guards` refuse the next switch when an invariant no longer holds; `export --format in-toto` turns a run into an in-toto statement (DSSE-signed with `--key`); RTO is split into prepare/authorize/switch/verify; `status` and `plan --live` find drills that are stale or whose environment has drifted; `report --framework` maps a run onto DORA, FCA PS21/3 or NIST CSF 2.0. Next: keyless signing (Sigstore/cosign) with a transparency log, an OIDC/OTP approval service and a fixed-layout PDF bundle — v0.7 work rather than something to fake here.
+v0.7 adds gates, maturity levels and observability: `drrehearsal policy` grades recent drill history against a release policy (window, latest run, RTO objective, verify step, signature, guards) and exits non-zero on a violation; `metadata.drillLevel` puts a drill on the L1–L4 ladder; `drrehearsal brief` prints an L3 announcement with the window and scope but no commands; a guard can be a bare `expect.prometheus` assertion. Still missing on purpose: keyless signing (Sigstore/cosign) with a transparency log, an OIDC/OTP approval service and a fixed-layout PDF bundle — v0.8 work rather than something to fake here.
 
 ## Build
 

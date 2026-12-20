@@ -27,6 +27,7 @@ type planDoc struct {
 	Name       string        `json:"name"`
 	Title      string        `json:"title,omitempty"`
 	Owner      string        `json:"owner,omitempty"`
+	Level      string        `json:"drillLevel,omitempty"`
 	Tags       []string      `json:"tags,omitempty"`
 	Objectives planObjective `json:"objectives"`
 	Rollback   string        `json:"rollbackStrategy"`
@@ -40,10 +41,11 @@ type planDoc struct {
 // planGuard is a safety invariant in the plan document. A pipeline can grep
 // for "does this drill have a guard" before letting it near production.
 type planGuard struct {
-	ID          string `json:"id"`
-	Description string `json:"description,omitempty"`
-	Target      string `json:"target"`
-	Command     string `json:"command,omitempty"`
+	ID          string          `json:"id"`
+	Description string          `json:"description,omitempty"`
+	Target      string          `json:"target"`
+	Command     string          `json:"command,omitempty"`
+	Prometheus  *planPrometheus `json:"prometheus,omitempty"`
 }
 
 type planNotify struct {
@@ -120,6 +122,7 @@ func PlanJSON(d *spec.Drill) (string, error) {
 		Name:       d.Metadata.Name,
 		Title:      d.Metadata.Title,
 		Owner:      d.Metadata.Owner,
+		Level:      d.Metadata.DrillLevel,
 		Tags:       d.Metadata.Tags,
 		Objectives: planObjective{
 			RTO: duration(d.Spec.Objectives.RTO.Std()),
@@ -259,6 +262,16 @@ func PlanJSON(d *spec.Drill) (string, error) {
 		pg := planGuard{ID: g.ID, Description: g.Description, Target: g.Target, Command: g.Run}
 		if pg.Command == "" {
 			pg.Command = strings.TrimSpace(g.Method + " " + g.Path)
+		}
+		if g.Expect != nil && g.Expect.Prometheus != nil {
+			pe := g.Expect.Prometheus
+			pg.Prometheus = &planPrometheus{
+				URL:       redactURL(pe.URL),
+				Query:     pe.Query,
+				Compare:   pe.Compare,
+				Value:     pe.Value,
+				Tolerance: pe.Tolerance,
+			}
 		}
 		doc.Guards = append(doc.Guards, pg)
 		doc.Totals.Guards++

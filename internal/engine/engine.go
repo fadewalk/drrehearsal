@@ -416,13 +416,19 @@ func (e *Engine) checkGuards(ctx context.Context, d *spec.Drill, ev *evidence.Wr
 		if g.Description != "" {
 			name = "guard: " + g.Description
 		}
+		run := g.Run
+		// A pure observability gate has no probe of its own: the assertion is
+		// the whole check, so the probe is a no-op that always succeeds.
+		if run == "" && g.Method == "" {
+			run = "true"
+		}
 		s := spec.Step{
 			ID:      "guard:" + g.ID,
 			Name:    name,
 			Phase:   spec.PhaseGuard,
 			Target:  g.Target,
 			Risk:    spec.RiskLow,
-			Run:     g.Run,
+			Run:     run,
 			Method:  g.Method,
 			Path:    g.Path,
 			Body:    g.Body,
@@ -820,6 +826,9 @@ func (e *Engine) Plan(d *spec.Drill) (*Summary, error) {
 	if d.Metadata.Owner != "" {
 		fmt.Fprintf(e.opts.Out, "owner     %s\n", d.Metadata.Owner)
 	}
+	if d.Metadata.DrillLevel != "" {
+		fmt.Fprintf(e.opts.Out, "level     %s (%s)\n", d.Metadata.DrillLevel, spec.LevelName(d.Metadata.DrillLevel))
+	}
 	fmt.Fprintf(e.opts.Out, "objectives  RTO %s / RPO %s\n", orDash(sum.RTOObjective), orDash(sum.RPOObjective))
 	fmt.Fprintf(e.opts.Out, "rollback  %s\n\n", d.Spec.Rollback.Strategy)
 
@@ -828,7 +837,10 @@ func (e *Engine) Plan(d *spec.Drill) (*Summary, error) {
 		for _, g := range d.Spec.Guards {
 			cmd := g.Run
 			if cmd == "" {
-				cmd = g.Method + " " + g.Path
+				cmd = strings.TrimSpace(g.Method + " " + g.Path)
+			}
+			if cmd == "" && g.Expect != nil && g.Expect.Prometheus != nil {
+				cmd = "prometheus: " + g.Expect.Prometheus.Query
 			}
 			fmt.Fprintf(e.opts.Out, "  %s %s %s\n",
 				text.Pad(text.Truncate(g.ID, 22), 22),
