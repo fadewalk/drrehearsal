@@ -85,7 +85,18 @@
 - 等待断言 `waitFor`：preflight / verify 步骤的断言没通过时，按 `retryDelay`（默认 5s）轮询直到通过或时间窗用完。它与 `retries` 互斥——一个是时间窗，一个是次数预算；轮询次数写进证据 `meta.attempts`
 - 示例 08 / 09 的收敛检查（滚动就绪、PDB、GSLB 探针、OPEN 状态、MRP 进程）改用 `waitFor`，不再用 `sleep` 猜时间
 
-### v0.6 — 外部信任与版式
+### v0.6 — 护栏、证明与节奏（已完成）
+
+把 2025–2026 年国外韧性工程新形成的一套口径落进来：安全护栏写进执行器（AWS ARC safety rules）、证据做成可验证证明（in-toto / SLSA）、RTO 分段度量、把"上次验证是什么时候"当成一等公民（runbook drift）。
+
+- `spec.guards`：只读不变式探针，在每个 switch 步之前执行；不通过就拒绝继续并回滚。`--override-guard <id>` 显式覆盖，失败记录与覆盖标记都进证据 `meta`
+- `export --format in-toto` + `verify-attestation`：in-toto Statement v1（subject 为证据链头哈希），带 `--key` 输出 DSSE 签名信封，可交给读取 in-toto / DSSE 的通用工具消费
+- RTO 分段：`prepare / authorize / switch / verify` 四段之和等于 RTO，`objectives.rtoSegments` 可给单段设目标；文本与 HTML 报告都会展示；RTO 改为墙钟计时，`waitFor` 的轮询等待计入
+- `metadata.assumptions` / `metadata.confidence`：前提与置信度评级写进运行记录、报告、导出包与证明
+- `status <drill|dir>`：按 owner 与上次成功演练时间列出过期 / 从未通过的剧本（`--max-age`、`--fail-on-stale`、`--format json`）；`plan --live` 只跑只读 preflight 检查漂移
+- `report <run-id> --framework dora|fca|nist-csf`：把单次运行映射到 DORA、FCA PS21/3、NIST CSF 2.0 Recover 的「要求 → 证据」对照。它是指示性映射，不是法律意见
+
+### v0.7 — 外部信任与版式
 
 - 可选审批服务：OIDC / OTP 出带外身份，把「姓名 → 指纹」的登记从文件搬到有认证的服务上
 - keyless 签名（Sigstore / cosign）与透明日志，解决公钥分发和长期可验证性；需要 OIDC 身份与公共日志服务

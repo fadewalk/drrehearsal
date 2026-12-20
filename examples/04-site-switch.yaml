@@ -23,6 +23,10 @@ metadata:
   compliance:
     - framework: JR/T 0168-2020
       level: "6"
+  confidence: high
+  assumptions:
+    - 北京机房容量按生产 1:1 预热，验证按 5 分钟窗口统计
+    - 权威 DNS TTL 已提前调低到 60s
 
 spec:
   targets:
@@ -42,6 +46,30 @@ spec:
 
   objectives:
     rto: 10m
+    rtoSegments:
+      authorize: 2m
+      switch: 6m
+      verify: 2m
+
+  # In each switch step's front door, before any traffic moves: the standby
+  # site must still be warm, and the service must still answer. An approval
+  # asks a person; a guard asks the system. Use --override-guard <id> to pass
+  # a failed guard on purpose; the override is recorded in evidence.
+  guards:
+    - id: beijing-warm
+      description: 北京机房未预热就不切流
+      target: gslb
+      method: GET
+      path: /v1/pools/app/beijing
+      expect:
+        status: 200
+        jsonPath:
+          $.state: warm
+
+    - id: service-still-serving
+      description: 服务本身已不可用时不再继续切流
+      target: ops
+      run: test "$(curl -fsS -o /dev/null -w '%{http_code}' ${SERVICE_PROBE_URL}/health/deep)" = "200"
 
   preflight:
     - id: gslb-healthy

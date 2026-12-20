@@ -332,8 +332,10 @@ func (s *Server) runReport(w http.ResponseWriter, id string) {
 		s.fail(w, err)
 		return
 	}
+	segs, _ := s.Store.GetSegments(id)
+	meta, _ := s.Store.GetRunMeta(id)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := report.WriteHTML(w, report.FromStore(run, steps)); err != nil {
+	if err := report.WriteHTML(w, report.FromStore(run, steps, report.Extra{Segments: segs, Meta: meta})); err != nil {
 		s.fail(w, err)
 	}
 }

@@ -9,6 +9,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -50,6 +52,24 @@ CREATE TABLE IF NOT EXISTS steps (
 );
 
 CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at DESC);
+
+CREATE TABLE IF NOT EXISTS run_segments (
+	run_id      TEXT NOT NULL,
+	seq         INTEGER NOT NULL,
+	name        TEXT NOT NULL,
+	duration_ms INTEGER NOT NULL DEFAULT 0,
+	target_ms   INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (run_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS run_meta (
+	run_id           TEXT PRIMARY KEY,
+	confidence       TEXT NOT NULL DEFAULT '',
+	assumptions      TEXT NOT NULL DEFAULT '',
+	compliance       TEXT NOT NULL DEFAULT '',
+	rto_objective_ms INTEGER NOT NULL DEFAULT 0,
+	rpo_objective_ms INTEGER NOT NULL DEFAULT 0
+);
 `
 
 // Store is the run index.
@@ -98,6 +118,30 @@ type Step struct {
 	ExitCode     int       `json:"exitCode"`
 	Error        string    `json:"error"`
 	EvidencePath string    `json:"evidencePath"`
+}
+
+// Segment is one phase of the RTO breakdown, with its optional objective.
+type Segment struct {
+	Name       string `json:"name"`
+	DurationMs int64  `json:"durationMs"`
+	TargetMs   int64  `json:"targetMs,omitempty"`
+}
+
+// RunMeta is the drill-level metadata a report needs after the YAML is gone:
+// who vouched for the assumptions, how confident they were, which frameworks
+// the drill was mapped to, and the objectives the run is graded against.
+type RunMeta struct {
+	Confidence     string       `json:"confidence,omitempty"`
+	Assumptions    []string     `json:"assumptions,omitempty"`
+	Compliance     []Compliance `json:"compliance,omitempty"`
+	RTOObjectiveMs int64        `json:"rtoObjectiveMs,omitempty"`
+	RPOObjectiveMs int64        `json:"rpoObjectiveMs,omitempty"`
+}
+
+// Compliance is one framework mapping stored with a run.
+type Compliance struct {
+	Framework string `json:"framework"`
+	Level     string `json:"level,omitempty"`
 }
 
 // Open opens or creates the store. A postgres:// or postgresql:// DSN goes to
@@ -277,6 +321,128 @@ func (s *Store) GetSteps(runID string) ([]Step, error) {
 		out = append(out, st)
 	}
 	return out, rows.Err()
+}
+
+// SetSegments replaces the RTO breakdown stored for a run.
+func (s *Store) SetSegments(runID string, segs []Segment) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(s.sql(`DELETE FROM run_segments WHERE run_id=?`), runID); err != nil {
+		return fmt.Errorf("clear segments: %w", err)
+	}
+	for i, seg := range segs {
+		if _, err := tx.Exec(
+			s.sql(`INSERT INTO run_segments (run_id, seq, name, duration_ms, target_ms) VALUES (?, ?, ?, ?, ?)`),
+			runID, i, seg.Name, seg.DurationMs, seg.TargetMs,
+		); err != nil {
+			return fmt.Errorf("add segment: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// GetSegments returns a run's RTO breakdown in order.
+func (s *Store) GetSegments(runID string) ([]Segment, error) {
+	rows, err := s.db.Query(
+		s.sql(`SELECT name, duration_ms, target_ms FROM run_segments WHERE run_id=? ORDER BY seq ASC`), runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Segment
+	for rows.Next() {
+		var seg Segment
+		if err := rows.Scan(&seg.Name, &seg.DurationMs, &seg.TargetMs); err != nil {
+			return nil, err
+		}
+		out = append(out, seg)
+	}
+	return out, rows.Err()
+}
+
+// SetRunMeta stores the drill metadata and objectives recorded at run time.
+func (s *Store) SetRunMeta(runID string, m RunMeta) error {
+	assumptions, err := json.Marshal(m.Assumptions)
+	if err != nil {
+		return err
+	}
+	compliance, err := json.Marshal(m.Compliance)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(
+		s.sql(`INSERT INTO run_meta (run_id, confidence, assumptions, compliance, rto_objective_ms, rpo_objective_ms)
+		 VALUES (?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(run_id) DO UPDATE SET
+		   confidence=excluded.confidence, assumptions=excluded.assumptions, compliance=excluded.compliance,
+		   rto_objective_ms=excluded.rto_objective_ms, rpo_objective_ms=excluded.rpo_objective_ms`),
+		runID, m.Confidence, string(assumptions), string(compliance), m.RTOObjectiveMs, m.RPOObjectiveMs,
+	)
+	if err != nil {
+		return fmt.Errorf("set run meta: %w", err)
+	}
+	return nil
+}
+
+// GetRunMeta loads a run's metadata. A run recorded by an older build has no
+// row; that is an empty RunMeta, not an error.
+func (s *Store) GetRunMeta(runID string) (RunMeta, error) {
+	var m RunMeta
+	var assumptions, compliance string
+	err := s.db.QueryRow(
+		s.sql(`SELECT confidence, assumptions, compliance, rto_objective_ms, rpo_objective_ms FROM run_meta WHERE run_id=?`), runID,
+	).Scan(&m.Confidence, &assumptions, &compliance, &m.RTOObjectiveMs, &m.RPOObjectiveMs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RunMeta{}, nil
+	}
+	if err != nil {
+		return RunMeta{}, err
+	}
+	if assumptions != "" && assumptions != "null" {
+		_ = json.Unmarshal([]byte(assumptions), &m.Assumptions)
+	}
+	if compliance != "" && compliance != "null" {
+		_ = json.Unmarshal([]byte(compliance), &m.Compliance)
+	}
+	return m, nil
+}
+
+// LatestRun returns the most recent run of a drill, whatever its status.
+func (s *Store) LatestRun(drillName string) (Run, bool, error) {
+	return s.latestRun(`SELECT id, drill_name, drill_title, status, started_at, finished_at,
+	        rto_ms, rpo_ms, total, passed, failed, evidence_dir
+	 FROM runs WHERE drill_name=? ORDER BY started_at DESC LIMIT 1`, drillName)
+}
+
+// LatestPassedRun returns the most recent passing run of a drill. This is the
+// "last verified" stamp a status check is built on.
+func (s *Store) LatestPassedRun(drillName string) (Run, bool, error) {
+	return s.latestRun(`SELECT id, drill_name, drill_title, status, started_at, finished_at,
+	        rto_ms, rpo_ms, total, passed, failed, evidence_dir
+	 FROM runs WHERE drill_name=? AND status='passed' ORDER BY started_at DESC LIMIT 1`, drillName)
+}
+
+// LaterPassedRun reports whether a drill passed again after the given time,
+// which is what "remediation was re-tested" looks like in the index.
+func (s *Store) LaterPassedRun(drillName string, after time.Time) (Run, bool, error) {
+	return s.latestRun(`SELECT id, drill_name, drill_title, status, started_at, finished_at,
+	        rto_ms, rpo_ms, total, passed, failed, evidence_dir
+	 FROM runs WHERE drill_name=? AND status='passed' AND started_at > ? ORDER BY started_at ASC LIMIT 1`, drillName, ts(after))
+}
+
+func (s *Store) latestRun(query string, args ...any) (Run, bool, error) {
+	row := s.db.QueryRow(s.sql(query), args...)
+	r, err := scanRun(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Run{}, false, nil
+	}
+	if err != nil {
+		return Run{}, false, err
+	}
+	return r, true, nil
 }
 
 type scanner interface {

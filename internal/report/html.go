@@ -42,6 +42,17 @@ const htmlSource = `<!DOCTYPE html>
   .metric .label { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
   .metric .value { font-size: 22px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .metric .target { font-size: 12px; color: var(--muted); }
+  .breakdown { margin: 0 0 24px; }
+  .breakdown h2, .summary-meta h2 { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .seg { display: grid; grid-template-columns: 90px 1fr 130px; align-items: center; gap: 12px; margin: 6px 0; font-size: 13px; }
+  .seg .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+  .seg .bar span { display: block; height: 100%; background: var(--ok); border-radius: 4px; }
+  .seg .num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .summary-meta { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 0 0 24px; font-size: 13px; }
+  .summary-meta p { margin: 0 0 6px; }
+  .summary-meta p:last-child { margin-bottom: 0; }
+  .summary-meta ul { margin: 4px 0 0; padding-left: 18px; }
+  .summary-meta li { margin: 2px 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   th {
     text-align: left; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
@@ -78,6 +89,29 @@ const htmlSource = `<!DOCTYPE html>
     </div>
   {{end}}
   </div>
+
+  {{if .Segments}}
+  <div class="breakdown">
+    <h2>RTO breakdown</h2>
+    {{range .Segments}}
+    <div class="seg">
+      <span>{{.Name}}</span>
+      <span class="bar"><span style="width:{{pct .Duration $.SegmentsMax}}%"></span></span>
+      <span class="num">{{segDur .Duration}}{{if .Target}} / {{segDur .Target}}{{end}}</span>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+
+  {{if or .Confidence .Assumptions .Compliance}}
+  <div class="summary-meta">
+    <h2>Method &amp; confidence</h2>
+    {{if .Confidence}}<p><strong>Confidence:</strong> <span class="pill {{if eq .Confidence "high"}}ok{{else if eq .Confidence "low"}}bad{{else}}warn{{end}}">{{.Confidence}}</span></p>{{end}}
+    {{if .Compliance}}<p><strong>Mapped to:</strong>{{range .Compliance}} <span class="pill skip">{{.Framework}}{{if .Level}} {{.Level}}{{end}}</span>{{end}}</p>{{end}}
+    {{if .Assumptions}}<p><strong>Assumptions</strong></p>
+    <ul>{{range .Assumptions}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  </div>
+  {{end}}
 
   <table>
     <thead>

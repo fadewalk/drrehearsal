@@ -56,6 +56,9 @@ drrehearsal is that missing layer:
 - **Two names when it matters.** `requiredApprovals: 2` refuses to run a high-risk step until two distinct people sign off; the names and times go into the evidence, not the scrollback.
 - **Sign-off that leaves the terminal.** A ticket binds one step to the SHA-256 of the drill file. Each approver signs it on their own machine. `run --approval … --trust` refuses any signature whose key the change board has not registered, so separation of duty is a key fact, not two keystrokes by the operator.
 - **A console with roles and a bundle.** `serve` is a read-only console; `--tokens-file` (or `--token` for a quick test) splits what a reader may see and appends every request to an audit log. `export` produces one zip with the report, records, manifest, checksums and a `verify.sh`.
+- **Guards before every change.** `spec.guards` are read-only invariant probes checked before each `switch` step. If "at least one site still serves" no longer holds, the next switch is refused and completed steps roll back; `--override-guard` lets an operator pass on purpose and writes the override into evidence.
+- **Proof other tools can read.** `export --format in-toto` emits an in-toto Statement v1 whose subject is the evidence chain head, optionally wrapped in a DSSE envelope signed with your Ed25519 key; `verify-attestation` checks it without trusting the tool that produced it.
+- **A rhythm, not an annual event.** RTO is split into `prepare / authorize / switch / verify` with optional per-segment targets; `metadata.confidence` and `metadata.assumptions` travel with the run; `status` lists drills overdue for a passing run; `plan --live` runs only the read-only preflight steps to catch drift; `report --framework dora|fca|nist-csf` maps a run onto the requirement it evidences.
 
 ## A real drill
 
@@ -188,10 +191,14 @@ drrehearsal validate <drill.yaml>          check the document
 drrehearsal plan <drill.yaml>              show the plan, touch nothing
 drrehearsal plan <drill.yaml> --format mermaid      flowchart of phases, risk, failure paths
 drrehearsal plan <drill.yaml> --format mermaid-seq  sequence diagram: who gets touched, how often
+drrehearsal plan <drill.yaml> --live       run only the read-only preflight steps (drift check)
 drrehearsal run <drill.yaml> [--yes]       execute
 drrehearsal run <drill.yaml> --approval alice.json --approval bob.json --trust approvers.txt   signed gates
+drrehearsal run <drill.yaml> --override-guard id   continue past a failed guard (recorded)
 drrehearsal list [--limit N]               recent runs
+drrehearsal status drills/ [--max-age 90d] [--fail-on-stale]   last passing run per drill
 drrehearsal report <run-id> [--html path]  terminal or single-file HTML
+drrehearsal report <run-id> --framework dora|fca|nist-csf      requirement-to-evidence mapping
 drrehearsal verify <run-id> [--pub key.pub]   re-hash the chain; check the signature
 drrehearsal diff <run-a> <run-b> [--fail-on-regression]   compare two runs
 drrehearsal keygen                         create an Ed25519 signing key
@@ -200,6 +207,8 @@ drrehearsal approve request <drill> --step id          write a ticket for one ga
 drrehearsal approve sign <ticket> --key k --name alice sign it on your own machine
 drrehearsal approve verify --drill f --trust approvers.txt <files…>   check before running
 drrehearsal export <run-id> [--out path]   one auditable zip with verify.sh
+drrehearsal export <run-id> --format in-toto [--key k]   in-toto Statement v1 (+ DSSE envelope)
+drrehearsal verify-attestation <file> [--pub key.pub]    check an attestation's signature
 drrehearsal serve [--addr host:port] [--tokens-file path] [--audit path]   read-only console
 drrehearsal executors                      list transports
 drrehearsal version                        print the version
@@ -238,9 +247,9 @@ Full documentation, in Chinese and English: **<https://fadewalk.github.io/drrehe
 
 ## Status
 
-v0.5, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
+v0.6, usable. The document format is `drrehearsal.dev/v1alpha1` and stays backwards compatible within the alpha line.
 
-v0.5 makes the approval gate something an auditor can believe: signed tickets, a board-controlled trust list, console roles and an access log. Next: keyless signing (Sigstore/cosign) with a transparency log, and a fixed-layout PDF bundle. Both need external services or a licensed CJK font, so they are v0.6 work rather than something to fake here.
+v0.6 adds guardrails, cross-tool proof and cadence: `spec.guards` refuse the next switch when an invariant no longer holds; `export --format in-toto` turns a run into an in-toto statement (DSSE-signed with `--key`); RTO is split into prepare/authorize/switch/verify; `status` and `plan --live` find drills that are stale or whose environment has drifted; `report --framework` maps a run onto DORA, FCA PS21/3 or NIST CSF 2.0. Next: keyless signing (Sigstore/cosign) with a transparency log, an OIDC/OTP approval service and a fixed-layout PDF bundle — v0.7 work rather than something to fake here.
 
 ## Build
 

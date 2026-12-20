@@ -28,6 +28,9 @@ const (
 	PhaseVerify = "verify"
 	// PhaseRollback restores the previous state.
 	PhaseRollback = "rollback"
+	// PhaseGuard is not a step phase. It is what evidence records call a
+	// guard probe, so guard checks are distinguishable from drill steps.
+	PhaseGuard = "guard"
 )
 
 // Risk levels drive approval and blast-radius warnings.
@@ -54,6 +57,13 @@ type Metadata struct {
 	Tags        []string          `yaml:"tags" json:"tags"`
 	Compliance  []Compliance      `yaml:"compliance" json:"compliance"`
 	Annotations map[string]string `yaml:"annotations" json:"annotations"`
+	// Assumptions records what this drill's timing and pass criteria take for
+	// granted, so a reader can judge the result instead of trusting it.
+	Assumptions []string `yaml:"assumptions" json:"assumptions,omitempty"`
+	// Confidence is the owner's rating of how much this drill proves: high,
+	// medium or low. Regulators now ask for a confidence rating alongside
+	// testing output, not only a pass/fail.
+	Confidence string `yaml:"confidence" json:"confidence,omitempty"`
 }
 
 // Compliance maps a drill to an external control framework. This is metadata
@@ -74,6 +84,30 @@ type Spec struct {
 	// reaches a terminal state. It is outbound only: a delivery failure never
 	// changes the outcome of the drill itself.
 	Notify []Notification `yaml:"notify" json:"notify"`
+	// Guards are read-only invariant probes checked before every switch step.
+	// Where approval asks a person, a guard asks the system: if the probe does
+	// not pass, the next change is refused and the drill rolls back. It is the
+	// backstop against a script that would otherwise switch off the last live
+	// site because nobody edited step four.
+	Guards []Guard `yaml:"guards" json:"guards,omitempty"`
+}
+
+// Guard is a safety invariant expressed as a probe. Exit code / expectation
+// decides whether the invariant still holds; it never changes the world.
+type Guard struct {
+	ID          string `yaml:"id" json:"id"`
+	Description string `yaml:"description" json:"description"`
+	Target      string `yaml:"target" json:"target"`
+
+	// Probe style, same fields as a Step: a command (run) or an HTTP request.
+	Run     string            `yaml:"run" json:"run"`
+	Method  string            `yaml:"method" json:"method"`
+	Path    string            `yaml:"path" json:"path"`
+	Body    string            `yaml:"body" json:"body"`
+	Headers map[string]string `yaml:"headers" json:"headers"`
+
+	Expect  *Expect  `yaml:"expect" json:"expect"`
+	Timeout Duration `yaml:"timeout" json:"timeout"`
 }
 
 // Notification is one webhook target.
@@ -134,7 +168,19 @@ type Target struct {
 type Objectives struct {
 	RTO Duration `yaml:"rto" json:"rto"`
 	RPO Duration `yaml:"rpo" json:"rpo"`
+	// RTOSegments puts optional limits inside RTO, keyed by segment name:
+	// prepare, authorize, switch, verify. The whole is still graded against
+	// rto; the segments show where the time went and which part overspent.
+	RTOSegments map[string]Duration `yaml:"rtoSegments" json:"rtoSegments,omitempty"`
 }
+
+// RTO segment names. The four segments add up to the measured RTO.
+const (
+	SegmentPrepare   = "prepare"   // run start → first switch step (preflight, gates)
+	SegmentAuthorize = "authorize" // waiting for human sign-off inside the RTO window
+	SegmentSwitch    = "switch"    // switching work itself
+	SegmentVerify    = "verify"    // from the last switch finishing to first passing verify
+)
 
 // Step is one unit of work. The same struct carries a shell command, an HTTP
 // call, a SQL statement or a human confirmation; the target's executor decides

@@ -153,6 +153,23 @@ func expand(d *Drill, strict bool) error {
 		}
 	}
 
+	for i := range d.Spec.Guards {
+		g := &d.Spec.Guards[i]
+		g.Run = sub(g.Run)
+		g.Body = sub(g.Body)
+		g.Path = sub(g.Path)
+		for k, v := range g.Headers {
+			g.Headers[k] = sub(v)
+		}
+		if g.Expect != nil && g.Expect.Prometheus != nil {
+			g.Expect.Prometheus.URL = sub(g.Expect.Prometheus.URL)
+			g.Expect.Prometheus.Query = sub(g.Expect.Prometheus.Query)
+			for k, v := range g.Expect.Prometheus.Headers {
+				g.Expect.Prometheus.Headers[k] = sub(v)
+			}
+		}
+	}
+
 	if len(missing) > 0 {
 		return fmt.Errorf("unresolved environment variables: %s", strings.Join(unique(missing), ", "))
 	}
@@ -246,6 +263,22 @@ func Validate(d *Drill) error {
 
 	if d.Spec.Rollback.Strategy != "reverse" && d.Spec.Rollback.Strategy != "none" {
 		add("spec.rollback.strategy must be \"reverse\" or \"none\", got %q", d.Spec.Rollback.Strategy)
+	}
+
+	switch d.Metadata.Confidence {
+	case "", "high", "medium", "low":
+	default:
+		add("metadata.confidence must be high, medium, low or empty, got %q", d.Metadata.Confidence)
+	}
+	for name, seg := range d.Spec.Objectives.RTOSegments {
+		switch name {
+		case SegmentPrepare, SegmentAuthorize, SegmentSwitch, SegmentVerify:
+		default:
+			add("spec.objectives.rtoSegments: unknown segment %q (use prepare, authorize, switch or verify)", name)
+		}
+		if seg < 0 {
+			add("spec.objectives.rtoSegments.%s cannot be negative", name)
+		}
 	}
 
 	for i, n := range d.Spec.Notify {
@@ -379,35 +412,7 @@ func Validate(d *Drill) error {
 			if s.RequiredApprovals > 0 && !s.Approval {
 				add("%s: requiredApprovals needs approval: true", where)
 			}
-			if s.Expect != nil && s.Expect.Prometheus != nil {
-				p := s.Expect.Prometheus
-				if p.URL == "" {
-					add("%s: expect.prometheus requires url", where)
-				} else if !strings.HasPrefix(p.URL, "${") &&
-					!strings.HasPrefix(p.URL, "http://") && !strings.HasPrefix(p.URL, "https://") {
-					add("%s: expect.prometheus.url must start with http:// or https://", where)
-				}
-				if strings.TrimSpace(p.Query) == "" {
-					add("%s: expect.prometheus requires query", where)
-				}
-				if p.Value != nil {
-					switch p.Compare {
-					case "eq", "ne", "gt", "gte", "lt", "lte":
-					case "":
-						add("%s: expect.prometheus.compare is required when value is set (eq, ne, gt, gte, lt, lte)", where)
-					default:
-						add("%s: expect.prometheus.compare must be eq, ne, gt, gte, lt or lte, got %q", where, p.Compare)
-					}
-				}
-				if p.Tolerance < 0 {
-					add("%s: expect.prometheus.tolerance cannot be negative", where)
-				}
-			}
-			if s.Expect != nil && s.Expect.Regex != "" {
-				if _, err := regexp.Compile(s.Expect.Regex); err != nil {
-					add("%s: invalid expect.regex: %v", where, err)
-				}
-			}
+			validateExpect(where, s.Expect, add)
 			if s.Measure != nil && s.Measure.RPO != "" {
 				re, err := regexp.Compile(s.Measure.RPO)
 				if err != nil {
@@ -421,16 +426,76 @@ func Validate(d *Drill) error {
 	checkSteps(d.Spec.Preflight, "spec.preflight")
 	checkSteps(d.Spec.Steps, "spec.steps")
 
+	guardIDs := map[string]bool{}
+	for i, g := range d.Spec.Guards {
+		where := fmt.Sprintf("spec.guards[%d] (%s)", i, g.ID)
+		if strings.TrimSpace(g.ID) == "" {
+			add("%s: id is required", where)
+		} else if guardIDs[g.ID] {
+			add("duplicate guard id %q", g.ID)
+		} else {
+			guardIDs[g.ID] = true
+		}
+		if g.Target == "" {
+			add("%s: target is required", where)
+		} else if _, ok := d.Spec.Targets[g.Target]; !ok {
+			add("%s: unknown target %q", where, g.Target)
+		}
+		if g.Run == "" && g.Method == "" {
+			add("%s: needs run (command) or method (HTTP)", where)
+		}
+		if g.Timeout < 0 {
+			add("%s: timeout cannot be negative", where)
+		}
+		validateExpect(where, g.Expect, add)
+	}
+
 	if len(problems) > 0 {
 		return &ValidationError{Problems: problems}
 	}
 	return nil
 }
 
+// validateExpect checks the assertion shape shared by steps and guards.
+func validateExpect(where string, e *Expect, add func(string, ...any)) {
+	if e == nil {
+		return
+	}
+	if e.Prometheus != nil {
+		p := e.Prometheus
+		if p.URL == "" {
+			add("%s: expect.prometheus requires url", where)
+		} else if !strings.HasPrefix(p.URL, "${") &&
+			!strings.HasPrefix(p.URL, "http://") && !strings.HasPrefix(p.URL, "https://") {
+			add("%s: expect.prometheus.url must start with http:// or https://", where)
+		}
+		if strings.TrimSpace(p.Query) == "" {
+			add("%s: expect.prometheus requires query", where)
+		}
+		if p.Value != nil {
+			switch p.Compare {
+			case "eq", "ne", "gt", "gte", "lt", "lte":
+			case "":
+				add("%s: expect.prometheus.compare is required when value is set (eq, ne, gt, gte, lt, lte)", where)
+			default:
+				add("%s: expect.prometheus.compare must be eq, ne, gt, gte, lt or lte, got %q", where, p.Compare)
+			}
+		}
+		if p.Tolerance < 0 {
+			add("%s: expect.prometheus.tolerance cannot be negative", where)
+		}
+	}
+	if e.Regex != "" {
+		if _, err := regexp.Compile(e.Regex); err != nil {
+			add("%s: invalid expect.regex: %v", where, err)
+		}
+	}
+}
+
 // PhaseIndex reports how far into the drill a phase sits. Used for ordering.
 func PhaseIndex(phase string) int {
 	switch phase {
-	case PhasePreflight:
+	case PhasePreflight, PhaseGuard:
 		return 0
 	case PhaseSwitch:
 		return 1

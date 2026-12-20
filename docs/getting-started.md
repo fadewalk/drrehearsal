@@ -128,6 +128,11 @@ steps:
 
 建议把 `--evidence-dir` 指到工作目录，让流水线把证据当构建产物收走，而不是留在 runner 的 home 下。
 
+两条适合定时任务的体检命令：
+
+- `drrehearsal status drills/ --fail-on-stale`：按每个剧本上次成功演练的时间排队，超过 `--max-age`（默认 90d）或从未通过就返回非 0
+- `drrehearsal plan drills/xx.yaml --live`：只执行只读的 `preflight` 步骤，看环境还是不是剧本假设的样子，不碰任何 `steps`
+
 ## 状态放在哪
 
 默认都在 `~/.drrehearsal/`：

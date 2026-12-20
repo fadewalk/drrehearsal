@@ -37,8 +37,10 @@ spec:
 | `owner` | 否 | 负责团队，出现在终端摘要 |
 | `tags` | 否 | 检索用 |
 | `compliance` | 否 | 映射到外部控制框架（框架名 + 级别）。引擎不解释，审计人员看 |
+| `assumptions` | 否 | 这次演练的计时与通过标准默认成立的前提，逐条写出来 |
+| `confidence` | 否 | 负责人的置信度评级：`high` / `medium` / `low`，进报告与合规映射 |
 
-`compliance` 是刻意设计的：它把"这次演练对应哪条合规要求"写进文件，而不是写在某个 Excel 里。
+`compliance` 是刻意设计的：它把"这次演练对应哪条合规要求"写进文件，而不是写在某个 Excel 里。`assumptions` 和 `confidence` 是给读报告的人看的：数字离开前提就没有意义，所以把前提和"这个结果有多可信"一起写进运行记录。
 
 ## targets
 
@@ -111,6 +113,29 @@ objectives:
 - **RPO**：不由时间推导，必须从复制系统读数，见下面的 `measure`。
 
 目标为空时，报告不显示对应行，也不做判定。没设目标不等于达标。
+
+### RTO 分段
+
+测量到的 RTO 会拆成四段，总和等于 RTO，终端和 HTML 报告直接展示：
+
+| 段 | 范围 |
+|---|---|
+| `prepare` | run 开始 → 第一个 switch 步开始（preflight、前置等待；在 RTO 时钟之前） |
+| `authorize` | RTO 窗口内等待人工签批的时间 |
+| `switch` | 切换动作本身 |
+| `verify` | 最后一个 switch 结束 → 第一个通过的 verify 结束 |
+
+想给某一段单独设限，就用 `rtoSegments`：
+
+```yaml
+objectives:
+  rto: 10m
+  rtoSegments:
+    authorize: 2m   # 等审批等太久，问题不在切换
+    verify: 2m
+```
+
+分段只用于展示和目标对照；一次演练通过与否仍由整体 `rto` / `rpo` 判定。
 
 ## 阶段（phase）
 
@@ -294,6 +319,29 @@ spec:
 - **失败不影响演练结论。** webhook 挂了不能让一次通过的演练变成失败——事情已经发生了，通知只是告知。
 - **投递本身进证据链。** 每次投递写一条 `notify-*` 记录，里面有目标（去掉 query 和 userinfo）、HTTP 状态和响应摘要。报告里也会列出来，"通知了"和"以为通知了"是两件事。
 - **正文只带摘要。** run id、drill、状态、RTO/RPO、步数、证据目录。不带凭据，也不带完整日志。
+
+## guards：改之前先问系统
+
+`guards` 是只读的不变式探针，在每个 `switch` 步之前执行。探针通过才允许继续改；不通过就拒绝这一步，如果前面已经改过则逆序回滚。审批问的是人，guard 问的是系统。
+
+```yaml
+guards:
+  - id: beijing-warm
+    description: 北京机房还没预热就不切流
+    target: gslb
+    method: GET
+    path: /v1/pools/app/beijing
+    expect:
+      status: 200
+      jsonPath:
+        $.state: warm
+```
+
+字段与 step 的探针部分相同：`target` 必填，`run` 或 `method` 至少一个，可选 `path` `body` `headers` `expect` `timeout`。
+
+- 每个 guard 都以 `phase: guard` 记入证据链，步骤 id 是 `guard:<id>`，不算进步骤通过率
+- 失败时演练停在下一个 switch 之前：之前的切换进回滚，之后的切换不执行
+- 确实要带着失败的 guard 往前跑，用 `--override-guard <id>`（可重复）。覆盖必须显式给出，失败记录保留，证据 `meta` 写 `guard: <id>` 与 `overridden: "true"`
 
 ## 回滚
 

@@ -226,6 +226,37 @@ drrehearsal approve verify --drill examples/07-two-person-approval.yaml \
 
 `--yes` and `--approval` are mutually exclusive: auto-approve means skipping gates, which cannot be combined with "I brought signatures". This does not add an OIDC or OTP service; that needs an identity provider and network, and belongs to an optional v0.6 approval service. What ships now works air-gapped: tickets and signatures are ordinary JSON, and a USB stick is enough to carry them.
 
+## Cross-tool proof: in-toto attestation export
+
+The signature and evidence chain above are drrehearsal's own format. To let a
+verifier that knows nothing about this tool decide whether a drill ran and what
+it found, use `export --format in-toto`:
+
+```bash
+drrehearsal export <run-id> --format in-toto --out attestation.json
+drrehearsal export <run-id> --format in-toto --key ~/.drrehearsal/drrehearsal.key --out attestation.dsse.json
+drrehearsal verify-attestation attestation.dsse.json --pub ~/.drrehearsal/drrehearsal.key.pub
+```
+
+The output is an in-toto Statement v1:
+
+- `subject`: `drrehearsal-run/<run-id>`, with the evidence chain head as its
+  sha256 digest (which commits to every record before it)
+- `predicateType`: `https://drrehearsal.dev/attestation/v1`
+- `predicate`: run id, drill name, status, start/finish times, RTO/RPO, step
+  count, chain head and record count, evidence signature info, confidence,
+  assumptions and compliance mappings
+
+With `--key` the statement is wrapped in a DSSE envelope (`payloadType:
+application/vnd.in-toto+json`, Ed25519 over the PAE, `keyid` is the public key
+fingerprint) that any tool reading in-toto Statements / DSSE can consume. With
+`--key` omitted it is an unsigned statement. `verify-attestation` requires
+`--pub` for an envelope: a key id is a label, only a verified signature counts.
+
+Like every signature here, this proof has a boundary: it proves the evidence
+chain digest was signed by a particular key, not that the steps really happened
+on the target systems — that takes the chain, target-side logs and review together.
+
 ## The whole sequence
 
 ```bash
@@ -233,6 +264,7 @@ drrehearsal run drills/mysql-failover.yaml     # run; sign-offs go into evidence
 drrehearsal verify <run-id>                    # check the chain
 drrehearsal sign <run-id> --signer Wen         # stamp it
 drrehearsal export <run-id>                    # pack it into one deliverable
+drrehearsal export <run-id> --format in-toto --key ~/.drrehearsal/drrehearsal.key  # cross-tool attestation
 ```
 
 The bundle carries the public key, signature, manifest and `verify.sh`, so the recipient needs no `drrehearsal` at all. See [Console and bundles](/en/console).

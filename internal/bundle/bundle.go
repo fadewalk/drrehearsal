@@ -64,6 +64,8 @@ type Options struct {
 	Out         string
 	Run         store.Run
 	Steps       []store.Step
+	Segments    []store.Segment
+	Meta        store.RunMeta
 	EvidenceDir string
 	Version     string
 }
@@ -114,10 +116,11 @@ func Write(opt Options) (Manifest, error) {
 	}
 
 	var textReport, htmlReport bytes.Buffer
-	if err := report.WriteText(&textReport, report.FromStore(opt.Run, opt.Steps)); err != nil {
+	extra := report.Extra{Segments: opt.Segments, Meta: opt.Meta}
+	if err := report.WriteText(&textReport, report.FromStore(opt.Run, opt.Steps, extra)); err != nil {
 		return Manifest{}, err
 	}
-	if err := report.WriteHTML(&htmlReport, report.FromStore(opt.Run, opt.Steps)); err != nil {
+	if err := report.WriteHTML(&htmlReport, report.FromStore(opt.Run, opt.Steps, extra)); err != nil {
 		return Manifest{}, err
 	}
 

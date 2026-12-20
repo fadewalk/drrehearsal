@@ -32,6 +32,43 @@ type Report struct {
 	// Notifications records outbound delivery: the report should show
 	// whether the channel was actually told, not assume it.
 	Notifications []Notification
+	// Segments is the RTO breakdown (prepare, authorize, switch, verify).
+	Segments []Segment
+	// Metadata recorded with the run: the owner's confidence rating, what the
+	// drill assumes, and which frameworks it was mapped to.
+	Confidence  string
+	Assumptions []string
+	Compliance  []Compliance
+}
+
+// Segment is one row of the RTO breakdown.
+type Segment struct {
+	Name     string
+	Duration time.Duration
+	Target   time.Duration
+}
+
+// Verdict grades a segment against its optional target.
+func (s Segment) Verdict() string { return verdict(s.Duration, s.Target, false) }
+
+// SegmentsMax is the longest segment, used to scale the HTML bars.
+func (r Report) SegmentsMax() time.Duration {
+	var max time.Duration
+	for _, s := range r.Segments {
+		if s.Duration > max {
+			max = s.Duration
+		}
+	}
+	if max <= 0 {
+		max = time.Second
+	}
+	return max
+}
+
+// Compliance is one framework mapping declared by the drill.
+type Compliance struct {
+	Framework string
+	Level     string
 }
 
 // Notification is one webhook delivery shown in the report.
@@ -55,11 +92,15 @@ type Step struct {
 	Evidence string
 }
 
-// Title returns the human name of the drill.
-// FromStore rebuilds a report from the index. Notifications are not in the
-// index: they live in the evidence records, which is where an auditor looks
-// when the question is "was anyone told?".
-func FromStore(run store.Run, steps []store.Step) Report {
+// Extra carries the run's stored segments and metadata. It is optional so a
+// run indexed by an older build still renders.
+type Extra struct {
+	Segments []store.Segment
+	Meta     store.RunMeta
+}
+
+// FromStore rebuilds a report from the index.
+func FromStore(run store.Run, steps []store.Step, extras ...Extra) Report {
 	r := Report{
 		RunID:       run.ID,
 		DrillName:   run.DrillName,
@@ -70,6 +111,27 @@ func FromStore(run store.Run, steps []store.Step) Report {
 		RTO:         msToDuration(run.RTOMs),
 		RPO:         msToDuration(run.RPOMs),
 		EvidenceDir: run.EvidenceDir,
+	}
+	if len(extras) > 0 {
+		x := extras[0]
+		for _, s := range x.Segments {
+			r.Segments = append(r.Segments, Segment{
+				Name:     s.Name,
+				Duration: msToDuration(s.DurationMs),
+				Target:   time.Duration(s.TargetMs) * time.Millisecond,
+			})
+		}
+		r.Confidence = x.Meta.Confidence
+		r.Assumptions = x.Meta.Assumptions
+		for _, c := range x.Meta.Compliance {
+			r.Compliance = append(r.Compliance, Compliance{Framework: c.Framework, Level: c.Level})
+		}
+		if r.RTOObjective <= 0 && x.Meta.RTOObjectiveMs > 0 {
+			r.RTOObjective = time.Duration(x.Meta.RTOObjectiveMs) * time.Millisecond
+		}
+		if r.RPOObjective <= 0 && x.Meta.RPOObjectiveMs > 0 {
+			r.RPOObjective = time.Duration(x.Meta.RPOObjectiveMs) * time.Millisecond
+		}
 	}
 	for _, s := range steps {
 		r.Steps = append(r.Steps, Step{
@@ -163,7 +225,39 @@ func WriteText(w io.Writer, r Report) error {
 		fmtDuration(r.FinishedAt.Sub(r.StartedAt)))
 	fmt.Fprintf(w, "RTO       %s%s\n", fmtDuration(r.RTO), objectiveNote(r.RTO, r.RTOObjective, false))
 	fmt.Fprintf(w, "RPO       %s%s\n", fmtDurationOpt(r.RPO), objectiveNote(r.RPO, r.RPOObjective, true))
+	if len(r.Segments) > 0 {
+		parts := make([]string, 0, len(r.Segments))
+		for _, s := range r.Segments {
+			part := s.Name + " " + fmtSegment(s.Duration)
+			if s.Target > 0 {
+				part += "/" + fmtSegment(s.Target)
+			}
+			parts = append(parts, part)
+		}
+		fmt.Fprintf(w, "  split   %s\n", strings.Join(parts, " · "))
+	}
 	fmt.Fprintf(w, "steps     %s passed\n", r.PassRate())
+	if r.Confidence != "" {
+		fmt.Fprintf(w, "confidence %s\n", r.Confidence)
+	}
+	for i, a := range r.Assumptions {
+		label := "assumes   "
+		if i > 0 {
+			label = "          "
+		}
+		fmt.Fprintf(w, "%s%s\n", label, a)
+	}
+	if len(r.Compliance) > 0 {
+		parts := make([]string, 0, len(r.Compliance))
+		for _, c := range r.Compliance {
+			if c.Level != "" {
+				parts = append(parts, c.Framework+" "+c.Level)
+			} else {
+				parts = append(parts, c.Framework)
+			}
+		}
+		fmt.Fprintf(w, "mapped    %s\n", strings.Join(parts, ", "))
+	}
 	fmt.Fprintf(w, "evidence  %s\n", r.EvidenceDir)
 	for _, n := range r.Notifications {
 		line := fmt.Sprintf("notify    %s  %s", n.Name, n.Status)
@@ -203,13 +297,33 @@ func WriteText(w io.Writer, r Report) error {
 var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"dur":     fmtDuration,
 	"durOpt":  fmtDurationOpt,
+	"segDur":  fmtSegment,
 	"round":   round,
 	"status":  statusClass,
 	"metricV": metricClass,
 	"time":    func(t time.Time) string { return t.Format("2006-01-02 15:04:05") },
 	"inc":     func(i int) int { return i + 1 },
 	"notifyC": notifyClass,
+	"pct": func(d, max time.Duration) int {
+		if max <= 0 {
+			return 0
+		}
+		p := int(d * 100 / max)
+		if p < 2 && d > 0 {
+			p = 2 // keep a visible sliver for short segments
+		}
+		return p
+	},
 }).Parse(htmlSource))
+
+// fmtSegment renders a segment duration, where zero is "0s" rather than the
+// dash fmtDuration uses for an unmeasured RTO.
+func fmtSegment(d time.Duration) string {
+	if d <= 0 {
+		return "0s"
+	}
+	return fmtDuration(d)
+}
 
 // WriteHTML renders a self-contained HTML document with no external assets.
 func WriteHTML(w io.Writer, r Report) error {

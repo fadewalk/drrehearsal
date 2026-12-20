@@ -85,7 +85,33 @@ This release deliberately does **not** add an OIDC/OTP approval service or keyle
 - `waitFor` on preflight / verify steps: when the assertion does not hold yet, poll every `retryDelay` (default 5s) until it passes or the window runs out. It is mutually exclusive with `retries` — one is a time window, the other an attempt budget — and the poll count lands in evidence `meta.attempts`
 - Examples 08 / 09 use `waitFor` for convergence checks (rollout readiness, PDB, GSLB probe, OPEN state, MRP process) instead of guessing with `sleep`
 
-### v0.6 — external trust and layout
+### v0.6 — guardrails, attestations and cadence (done)
+
+Absorbs the 2025–2026 resilience-engineering vocabulary: put safety rules in
+the executor (AWS ARC safety rules), make evidence a verifiable attestation
+(in-toto / SLSA), measure RTO in segments, and treat "when was this last
+verified" as a first-class fact (runbook drift).
+
+- `spec.guards`: read-only invariant probes checked before every switch step;
+  a failure refuses the change and rolls back. `--override-guard <id>` records
+  an explicit override in evidence `meta`
+- `export --format in-toto` and `verify-attestation`: an in-toto Statement v1
+  (subject is the evidence chain head); with `--key` a DSSE-signed envelope
+  that any tool reading in-toto / DSSE can consume
+- RTO segments: `prepare / authorize / switch / verify` add up to RTO, and
+  `objectives.rtoSegments` sets optional limits per segment; shown in both the
+  text and HTML report. RTO now uses wall-clock finish times, so `waitFor`
+  polling counts
+- `metadata.assumptions` and `metadata.confidence`: assumptions and a
+  confidence rating land in the run record, report, bundle and attestation
+- `status <drill|dir>`: lists overdue / never-passed drills by owner and last
+  passing run (`--max-age`, `--fail-on-stale`, `--format json`); `plan --live`
+  runs only the read-only preflight steps to check for drift
+- `report <run-id> --framework dora|fca|nist-csf`: maps one run onto DORA,
+  FCA PS21/3 and NIST CSF 2.0 Recover requirement-by-requirement. It is an
+  indicator mapping, not legal advice
+
+### v0.7 — external trust and layout
 
 - Optional approval service: OIDC / OTP identities, moving the name-to-fingerprint registry from a file into an authenticated service
 - Keyless signing (Sigstore / cosign) with a transparency log, for key distribution and long-term verifiability; needs OIDC identity and a public log

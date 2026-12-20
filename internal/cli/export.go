@@ -12,16 +12,20 @@ import (
 )
 
 func newExportCmd(g *globalOptions) *cobra.Command {
-	var out string
+	var out, format, keyPath, signer string
 	cmd := &cobra.Command{
 		Use:   "export <run-id>",
-		Short: "Package a run as a single auditable zip",
-		Long: `Build one file that contains the run's report, every evidence record,
-a manifest of SHA-256 digests, and a verify.sh that needs only sh, sha256sum
-(or shasum) and openssl.
+		Short: "Package a run as an auditable zip or an in-toto attestation",
+		Long: `Package one run for someone who was not there.
 
-The bundle is what you attach to a change ticket or hand to an auditor:
-nothing is recomputed, every byte is the byte that was written during the run.`,
+--format zip (the default) builds one file with the run's report, every
+evidence record, a manifest of SHA-256 digests, and a verify.sh that needs
+only sh, sha256sum (or shasum) and openssl.
+
+--format in-toto emits an in-toto Statement v1 whose subject is the evidence
+chain head and whose predicate is the drill result. With --key the statement
+is wrapped in a DSSE envelope signed by that Ed25519 key, so a policy gate
+can verify it without trusting this tool.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := openStore(g)
@@ -43,14 +47,27 @@ nothing is recomputed, every byte is the byte that was written during the run.`,
 			if _, err := os.Stat(dir); err != nil {
 				return fmt.Errorf("evidence for run %s not found at %s", args[0], dir)
 			}
+
+			switch format {
+			case "in-toto", "intoto":
+				return exportAttestation(st, run, steps, dir, out, keyPath, signer)
+			case "", "zip":
+			default:
+				return fmt.Errorf("unknown export format %q (use zip or in-toto)", format)
+			}
 			if out == "" {
 				out = args[0] + "-bundle.zip"
 			}
+
+			segs, _ := st.GetSegments(args[0])
+			meta, _ := st.GetRunMeta(args[0])
 
 			m, err := bundle.Write(bundle.Options{
 				Out:         out,
 				Run:         run,
 				Steps:       steps,
+				Segments:    segs,
+				Meta:        meta,
 				EvidenceDir: dir,
 				Version:     Version,
 			})
@@ -68,7 +85,10 @@ nothing is recomputed, every byte is the byte that was written during the run.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&out, "out", "", "output zip (default <run-id>-bundle.zip)")
+	cmd.Flags().StringVar(&out, "out", "", "output file (default <run-id>-bundle.zip, or <run-id>-attestation.json for in-toto; - for stdout)")
+	cmd.Flags().StringVar(&format, "format", "zip", "zip | in-toto")
+	cmd.Flags().StringVar(&keyPath, "key", "", "signing key for --format in-toto (wraps the statement in a DSSE envelope)")
+	cmd.Flags().StringVar(&signer, "signer", "", "signer name (unused in the DSSE envelope; kept for symmetry with sign)")
 	return cmd
 }
 

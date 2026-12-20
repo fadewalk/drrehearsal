@@ -128,6 +128,11 @@ The exit code is the verdict: zero when every step passed and objectives were me
 
 Point `--evidence-dir` at the workspace so the pipeline collects evidence as a build artifact instead of leaving it in the runner's home directory.
 
+Two checks that fit a scheduled job:
+
+- `drrehearsal status drills/ --fail-on-stale` lists each drill by its last passing run and exits non-zero when one is older than `--max-age` (default 90d) or never passed
+- `drrehearsal plan drills/xx.yaml --live` runs only the read-only `preflight` steps to see whether the environment still matches what the drill assumes, without touching `steps`
+
 ## Where state lives
 
 Everything defaults to `~/.drrehearsal/`:

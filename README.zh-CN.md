@@ -55,6 +55,9 @@ drrehearsal 补的就是这一层：
 - **签名，而不只是哈希链。** 哈希链看不见自己被截断。对"记录数 + 链头"的 Ed25519 签名补上这一刀，`openssl` 不装本工具也能验。
 - **该两个人签字的时候就两个人。** `requiredApprovals: 2` 让高风险步骤等到两个不同的人签字才执行，名字和时间进证据，不只留在终端回滚区。
 - **控制台和导出包。** `serve` 是给没跑演练的人看的只读控制台：`viewer` 看运行、报告、对比，`auditor` 额外看链校验与原始证据，每个请求进审计日志；`export` 打出一个 zip，带报告、原始记录、清单、校验和与 `verify.sh`。
+- **改之前先问系统。** `spec.guards` 是每个 `switch` 步之前执行的只读不变式探针：如果"至少一个站点还在服务"不再成立，下一步切换被拒绝、已完成的步骤回滚；`--override-guard` 允许显式放行，并把覆盖写进证据。
+- **别的工具也读得懂的证明。** `export --format in-toto` 产出 in-toto Statement v1（subject 是证据链头哈希），带 `--key` 时套 DSSE 签名信封；`verify-attestation` 不依赖本工具即可校验。
+- **节奏，不是一年一度。** RTO 拆成 `prepare / authorize / switch / verify` 四段，可对单段设目标；`metadata.confidence` 与 `metadata.assumptions` 随运行落盘；`status` 列出该复测的剧本；`plan --live` 只跑只读 preflight 查漂移；`report --framework dora|fca|nist-csf` 把一次运行映射到对应的合规要求。
 
 ## 一个真实的演练
 
@@ -186,10 +189,14 @@ drrehearsal validate <drill.yaml>          校验文档
 drrehearsal plan <drill.yaml>              展示计划，不碰目标
 drrehearsal plan <drill.yaml> --format mermaid      流程图：阶段、风险、失败路径
 drrehearsal plan <drill.yaml> --format mermaid-seq  顺序图：碰了哪些系统、各几次
+drrehearsal plan <drill.yaml> --live       只跑只读 preflight 步骤（查环境漂移）
 drrehearsal run <drill.yaml> [--yes]       执行
 drrehearsal run <drill.yaml> --approval alice.json --approval bob.json --trust approvers.txt   带外签字闸门
+drrehearsal run <drill.yaml> --override-guard id   带失败的 guard 继续（写入证据）
 drrehearsal list [--limit N]               最近的运行
+drrehearsal status drills/ [--max-age 90d] [--fail-on-stale]   每个剧本上次通过的记录
 drrehearsal report <run-id> [--html path]  终端摘要或单文件 HTML
+drrehearsal report <run-id> --framework dora|fca|nist-csf      要求到证据的合规映射
 drrehearsal verify <run-id> [--pub key.pub]  重算证据链；校验签名
 drrehearsal diff <run-a> <run-b> [--fail-on-regression]  对比两次演练
 drrehearsal keygen                         生成 Ed25519 签名密钥
@@ -198,6 +205,8 @@ drrehearsal approve request <drill> --step id          为一个闸门开票据
 drrehearsal approve sign <ticket> --key k --name alice 在自己的机器上签名
 drrehearsal approve verify --drill f --trust approvers.txt <文件…>   跑之前先验
 drrehearsal export <run-id> [--out 路径]   打成一个可审计的 zip（带 verify.sh）
+drrehearsal export <run-id> --format in-toto [--key k]   in-toto Statement v1（可选 DSSE 信封）
+drrehearsal verify-attestation <文件> [--pub key.pub]    校验证明的签名
 drrehearsal serve [--addr host:port] [--tokens-file 路径] [--audit 路径]   只读控制台
 drrehearsal executors                      列出传输原语
 drrehearsal version                        版本
@@ -238,7 +247,9 @@ drrehearsal version                        版本
 
 v0.5，可用。文档格式 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
 
-v0.5 把审批闸门做成了审计员能相信的东西：签名票据、变更委员会维护的信任清单、控制台角色与访问日志。下一步是 keyless 签名（Sigstore/cosign）加透明日志，以及固定版式 PDF 包；前者要外部身份服务，后者要能嵌入的中文字体授权，都放到 v0.6 真做，不在这里糊一个假的。
+v0.6，可用。文档格式是 `drrehearsal.dev/v1alpha1`，在 alpha 线内保持向后兼容。
+
+v0.6 加的是护栏、跨工具证明和节奏：`spec.guards` 在不变式不再成立时拒绝下一步切换；`export --format in-toto` 把一次运行变成 in-toto 证明（带 `--key` 生成 DSSE 签名信封）；RTO 拆成 prepare/authorize/switch/verify 四段；`status` 与 `plan --live` 找出该复测或已漂移的剧本；`report --framework` 把运行映射到 DORA、FCA PS21/3 或 NIST CSF 2.0。下一步是 keyless 签名（Sigstore/cosign）加透明日志、OIDC/OTP 审批服务和固定版式 PDF 包，都放到 v0.7 真做，不在这里糊一个假的。
 
 ## 构建
 

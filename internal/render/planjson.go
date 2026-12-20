@@ -30,10 +30,20 @@ type planDoc struct {
 	Tags       []string      `json:"tags,omitempty"`
 	Objectives planObjective `json:"objectives"`
 	Rollback   string        `json:"rollbackStrategy"`
+	Guards     []planGuard   `json:"guards,omitempty"`
 	Targets    []planTarget  `json:"targets"`
 	Steps      []planStep    `json:"steps"`
 	Notify     []planNotify  `json:"notify,omitempty"`
 	Totals     planTotals    `json:"totals"`
+}
+
+// planGuard is a safety invariant in the plan document. A pipeline can grep
+// for "does this drill have a guard" before letting it near production.
+type planGuard struct {
+	ID          string `json:"id"`
+	Description string `json:"description,omitempty"`
+	Target      string `json:"target"`
+	Command     string `json:"command,omitempty"`
 }
 
 type planNotify struct {
@@ -96,6 +106,7 @@ type planTotals struct {
 	Approvals     int `json:"approvals"`
 	HighRisk      int `json:"highRisk"`
 	Parallel      int `json:"parallel"`
+	Guards        int `json:"guards"`
 	Webhooks      int `json:"webhooks"`
 	Prometheus    int `json:"prometheus"`
 }
@@ -242,6 +253,15 @@ func PlanJSON(d *spec.Drill) (string, error) {
 	for _, n := range d.Spec.Notify {
 		doc.Notify = append(doc.Notify, planNotify{Name: n.Name, URL: redactURL(n.URL), On: n.On})
 		doc.Totals.Webhooks++
+	}
+
+	for _, g := range d.Spec.Guards {
+		pg := planGuard{ID: g.ID, Description: g.Description, Target: g.Target, Command: g.Run}
+		if pg.Command == "" {
+			pg.Command = strings.TrimSpace(g.Method + " " + g.Path)
+		}
+		doc.Guards = append(doc.Guards, pg)
+		doc.Totals.Guards++
 	}
 
 	doc.Totals.Targets = len(d.Spec.Targets)

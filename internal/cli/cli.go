@@ -15,11 +15,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/fadewalk/drrehearsal/internal/approval"
+	"github.com/fadewalk/drrehearsal/internal/compliance"
 	"github.com/fadewalk/drrehearsal/internal/diff"
 	"github.com/fadewalk/drrehearsal/internal/engine"
 	"github.com/fadewalk/drrehearsal/internal/executor"
 	"github.com/fadewalk/drrehearsal/internal/render"
 	"github.com/fadewalk/drrehearsal/internal/report"
+	"github.com/fadewalk/drrehearsal/internal/signature"
 	"github.com/fadewalk/drrehearsal/internal/spec"
 	"github.com/fadewalk/drrehearsal/internal/store"
 	"github.com/fadewalk/drrehearsal/internal/text"
@@ -71,13 +73,15 @@ SSH, HTTP, SQL and shell cover the long tail without a bespoke connector.`,
 	root.AddCommand(
 		newValidateCmd(),
 		newApprovalCmd(),
-		newPlanCmd(),
+		newPlanCmd(&g),
 		newRunCmd(&g),
 		newListCmd(&g),
+		newStatusCmd(&g),
 		newReportCmd(&g),
 		newVerifyCmd(&g),
 		newDiffCmd(&g),
 		newExportCmd(&g),
+		newVerifyAttestationCmd(),
 		newKeygenCmd(),
 		newSignCmd(&g),
 		newServeCmd(&g),
@@ -115,8 +119,9 @@ func newValidateCmd() *cobra.Command {
 	}
 }
 
-func newPlanCmd() *cobra.Command {
+func newPlanCmd(g *globalOptions) *cobra.Command {
 	var format string
+	var live bool
 	cmd := &cobra.Command{
 		Use:   "plan <drill.yaml>",
 		Short: "Show what a run would do, touching nothing",
@@ -132,12 +137,41 @@ GitHub renders them natively, no extra tooling.
 
 --format json emits a stable document for pipelines: phase, target, risk,
 approval gates and host key policy, with credentials redacted. It exists so a
-policy check can fail a build before anything is executed.`,
+policy check can fail a build before anything is executed.
+
+--live runs only the preflight steps. Preflight is read-only by contract, so
+this is the drift check: it tells you whether the environment still matches
+what the drill assumes without switching anything.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			d, err := spec.Load(args[0])
 			if err != nil {
 				return err
+			}
+
+			if live {
+				if format != "" && format != "text" {
+					return errors.New("--live cannot be combined with --format " + format)
+				}
+				if len(d.Spec.Preflight) == 0 {
+					fmt.Println("no preflight steps in this drill; nothing to check")
+					return nil
+				}
+				fmt.Println("live preflight (read-only): only spec.preflight runs; spec.steps is not executed")
+				ctx := executor.WithAutoApprove(context.Background(), g.yes)
+				e := engine.New(engine.Options{Out: os.Stdout, AutoApprove: g.yes})
+				outs, ok := e.Preflight(ctx, d)
+				passed := 0
+				for _, o := range outs {
+					if o.Status == engine.StatusPassed {
+						passed++
+					}
+				}
+				fmt.Printf("\npreflight %d/%d passed\n", passed, len(d.Spec.Preflight))
+				if !ok {
+					return errors.New("preflight failed: the environment has drifted from what the drill assumes")
+				}
+				return nil
 			}
 
 			switch format {
@@ -164,6 +198,7 @@ policy check can fail a build before anything is executed.`,
 		},
 	}
 	cmd.Flags().StringVar(&format, "format", "text", "output format: text, mermaid, mermaid-seq, json")
+	cmd.Flags().BoolVar(&live, "live", false, "run only the read-only preflight steps to check for drift")
 	return cmd
 }
 
@@ -173,6 +208,7 @@ func newRunCmd(g *globalOptions) *cobra.Command {
 		maxParallel int
 		approvals   []string
 		trustPath   string
+		overrides   []string
 	)
 	cmd := &cobra.Command{
 		Use:   "run <drill.yaml>",
@@ -227,13 +263,14 @@ the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
 			ctx = executor.WithAutoApprove(ctx, g.yes)
 
 			e := engine.New(engine.Options{
-				Store:        st,
-				EvidenceRoot: g.evidenceDir,
-				Out:          os.Stdout,
-				DryRun:       dryRun,
-				AutoApprove:  g.yes,
-				MaxParallel:  maxParallel,
-				Approve:      approver,
+				Store:          st,
+				EvidenceRoot:   g.evidenceDir,
+				Out:            os.Stdout,
+				DryRun:         dryRun,
+				AutoApprove:    g.yes,
+				MaxParallel:    maxParallel,
+				Approve:        approver,
+				GuardOverrides: overrides,
 			})
 
 			sum, err := e.Run(ctx, d)
@@ -259,6 +296,7 @@ the run is marked rolled-back. Ctrl-C aborts and triggers the same rollback.`,
 	cmd.Flags().IntVar(&maxParallel, "max-parallel", 4, "how many parallel verify steps may run at once")
 	cmd.Flags().StringSliceVar(&approvals, "approval", nil, "signed approval file (repeatable); replaces the terminal prompt")
 	cmd.Flags().StringVar(&trustPath, "trust", "", "trust list of approver name + key fingerprint (needed with --approval)")
+	cmd.Flags().StringSliceVar(&overrides, "override-guard", nil, "guard id that may fail without stopping the drill (repeatable); recorded in evidence")
 	return cmd
 }
 
@@ -306,13 +344,19 @@ func newListCmd(g *globalOptions) *cobra.Command {
 
 func newReportCmd(g *globalOptions) *cobra.Command {
 	var (
-		htmlOut string
-		list    bool
+		htmlOut   string
+		list      bool
+		framework string
 	)
 	cmd := &cobra.Command{
 		Use:   "report [run-id]",
 		Short: "Render a run as text or a self-contained HTML file",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Render a run from the index as text, or as a self-contained HTML file.
+
+--framework dora|fca|nist-csf adds a requirement-by-requirement mapping of
+this run onto a resilience framework: what the run evidences, what is only
+partial, and what is missing. The mapping is an indicator, not legal advice.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {
 				return fmt.Errorf("--list is not implemented; use `drrehearsal list`")
@@ -335,7 +379,34 @@ func newReportCmd(g *globalOptions) *cobra.Command {
 				return err
 			}
 
-			r := reportFromStore(run, steps)
+			r := reportFromStore(st, run, steps)
+
+			if framework != "" {
+				if htmlOut != "" {
+					return errors.New("--framework renders text; drop --html")
+				}
+				profile, ok := compliance.Get(framework)
+				if !ok {
+					var ids []string
+					for _, p := range compliance.Profiles() {
+						ids = append(ids, p.ID)
+					}
+					return fmt.Errorf("unknown framework %q (available: %s)", framework, strings.Join(ids, ", "))
+				}
+				facts := compliance.Facts{}
+				if sig, err := signature.Read(run.EvidenceDir); err == nil {
+					facts.SignedBy = sig.Signer
+				}
+				if retest, ok, err := st.LaterPassedRun(run.DrillName, run.StartedAt); err == nil && ok {
+					at := retest.FinishedAt
+					if at.IsZero() {
+						at = retest.StartedAt
+					}
+					facts.RetestedAt = &at
+					facts.RetestRunID = retest.ID
+				}
+				return compliance.WriteText(os.Stdout, profile, r, facts)
+			}
 
 			if htmlOut != "" {
 				f, err := os.Create(htmlOut)
@@ -354,6 +425,7 @@ func newReportCmd(g *globalOptions) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&htmlOut, "html", "", "write a self-contained HTML report to this path")
 	cmd.Flags().BoolVar(&list, "list", false, "list runs instead")
+	cmd.Flags().StringVar(&framework, "framework", "", "map the run onto a framework: dora, fca, nist-csf")
 	return cmd
 }
 

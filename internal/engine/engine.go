@@ -51,6 +51,10 @@ type Options struct {
 	// Approve collects one approval for an approval gate. Nil falls back to a
 	// terminal yes/no prompt and the name "operator".
 	Approve Approver
+	// GuardOverrides lists guard ids that may fail without stopping the drill.
+	// An override is always recorded in the guard's evidence record, because a
+	// deliberate exception that leaves no trace is just an accident later.
+	GuardOverrides []string
 }
 
 // Approver asks one person to sign off. index and total are 1-based, so a
@@ -61,6 +65,9 @@ type Approver func(s spec.Step, index, total int) (Approval, bool, error)
 // Engine runs drills.
 type Engine struct {
 	opts Options
+	// guards is the override set, built once so a parallel batch cannot race
+	// on the Options slice.
+	guards map[string]bool
 	// mu serialises evidence and store writes when verify steps run in
 	// parallel. The evidence writer has its own lock; this one also keeps
 	// the run index consistent.
@@ -72,23 +79,37 @@ func New(opts Options) *Engine {
 	if opts.Out == nil {
 		opts.Out = io.Discard
 	}
-	return &Engine{opts: opts}
+	g := &Engine{opts: opts, guards: map[string]bool{}}
+	for _, id := range opts.GuardOverrides {
+		if id = strings.TrimSpace(id); id != "" {
+			g.guards[id] = true
+		}
+	}
+	return g
 }
 
 // Outcome is what happened to one step.
 type Outcome struct {
-	Step        spec.Step
-	Target      spec.Target
-	Status      string
-	Result      executor.Result
-	Err         error
-	StartedAt   time.Time
-	Evidence    string
-	MeasuredRPO time.Duration
+	Step       spec.Step
+	Target     spec.Target
+	Status     string
+	Result     executor.Result
+	Err        error
+	StartedAt  time.Time
+	FinishedAt time.Time
+	// ApprovalWait is how long the step sat waiting for a sign-off before the
+	// executor was allowed to touch anything. It is part of RTO (the clock
+	// does not stop while a human decides) and separated out in the report.
+	ApprovalWait time.Duration
+	Evidence     string
+	MeasuredRPO  time.Duration
 	// Attempts is how many times the step ran. 1 for the common case.
 	Attempts int
 	// Approvals records who signed off before the step ran.
 	Approvals []Approval
+	// Notes are extra evidence meta attached by the engine (guard ids,
+	// overrides). They land in the record's meta map, not on stdout.
+	Notes map[string]string
 }
 
 // Approval is one person's sign-off on a gate.
@@ -116,6 +137,20 @@ type Summary struct {
 	// Notifications records what was posted where, so "the team was told"
 	// is a fact in the report rather than a hope.
 	Notifications []NotificationResult
+	// Segments is the RTO breakdown: prepare, authorize, switch, verify.
+	Segments []Segment
+	// Drill-level metadata carried into the report and stored with the run.
+	Confidence  string
+	Assumptions []string
+	Compliance  []spec.Compliance
+}
+
+// Segment is one measured phase of the RTO clock. The four segments add up to
+// the measured RTO, so a report can show where the minutes actually went.
+type Segment struct {
+	Name     string
+	Duration time.Duration
+	Target   time.Duration
 }
 
 // NotificationResult is one webhook delivery attempt.
@@ -164,6 +199,9 @@ func (e *Engine) Run(ctx context.Context, d *spec.Drill) (*Summary, error) {
 		RPOObjective: d.Spec.Objectives.RPO.Std(),
 		RPO:          -1,
 		EvidenceDir:  ev.Dir(),
+		Confidence:   d.Metadata.Confidence,
+		Assumptions:  d.Metadata.Assumptions,
+		Compliance:   d.Metadata.Compliance,
 	}
 
 	if e.opts.Store != nil {
@@ -196,10 +234,22 @@ func (e *Engine) Run(ctx context.Context, d *spec.Drill) (*Summary, error) {
 	failedAt := -1
 	lastAttempted := -1
 	aborted := false
+	guardBlocked := false
 	for i := 0; i < len(d.Spec.Steps); {
 		if ctx.Err() != nil {
 			aborted = true
 			break
+		}
+
+		// A guard is an invariant that must still hold before the next change.
+		// It runs before every switch step; a failure refuses that change.
+		if len(d.Spec.Guards) > 0 && d.Spec.Steps[i].Phase == spec.PhaseSwitch {
+			outs, ok := e.checkGuards(ctx, d, ev, runID)
+			sum.Outcomes = append(sum.Outcomes, outs...)
+			if !ok {
+				guardBlocked = true
+				break
+			}
 		}
 
 		// Consecutive verify steps marked parallel form one batch. Switch
@@ -238,7 +288,7 @@ func (e *Engine) Run(ctx context.Context, d *spec.Drill) (*Summary, error) {
 		i++
 	}
 
-	if failedAt >= 0 || aborted {
+	if failedAt >= 0 || aborted || guardBlocked {
 		sum.Status = StatusFailed
 		if aborted {
 			sum.Status = StatusAborted
@@ -255,6 +305,7 @@ func (e *Engine) Run(ctx context.Context, d *spec.Drill) (*Summary, error) {
 	}
 
 	sum.RTO, sum.RPO = measure(sum)
+	sum.Segments = segments(sum, d)
 	return e.finish(sum, d, ev)
 }
 
@@ -263,7 +314,7 @@ func (e *Engine) finish(sum *Summary, d *spec.Drill, ev *evidence.Writer) (*Summ
 
 	passed, failed, total := 0, 0, 0
 	for _, o := range sum.Outcomes {
-		if o.Step.Phase == spec.PhaseRollback {
+		if o.Step.Phase == spec.PhaseRollback || o.Step.Phase == spec.PhaseGuard {
 			continue
 		}
 		total++
@@ -281,6 +332,25 @@ func (e *Engine) finish(sum *Summary, d *spec.Drill, ev *evidence.Writer) (*Summ
 			RTOMs: sum.RTO.Milliseconds(), RPOMs: rpoMillis(sum.RPO),
 			Total: total, Passed: passed, Failed: failed,
 		}); err != nil {
+			return sum, err
+		}
+		segs := make([]store.Segment, 0, len(sum.Segments))
+		for _, s := range sum.Segments {
+			segs = append(segs, store.Segment{Name: s.Name, DurationMs: s.Duration.Milliseconds(), TargetMs: s.Target.Milliseconds()})
+		}
+		if err := e.opts.Store.SetSegments(sum.RunID, segs); err != nil {
+			return sum, err
+		}
+		meta := store.RunMeta{
+			Confidence:     d.Metadata.Confidence,
+			Assumptions:    d.Metadata.Assumptions,
+			RTOObjectiveMs: sum.RTOObjective.Milliseconds(),
+			RPOObjectiveMs: sum.RPOObjective.Milliseconds(),
+		}
+		for _, c := range d.Metadata.Compliance {
+			meta.Compliance = append(meta.Compliance, store.Compliance{Framework: c.Framework, Level: c.Level})
+		}
+		if err := e.opts.Store.SetRunMeta(sum.RunID, meta); err != nil {
 			return sum, err
 		}
 	}
@@ -335,11 +405,58 @@ func (e *Engine) runBatch(parent context.Context, d *spec.Drill, batch []spec.St
 	return outcomes
 }
 
+// checkGuards evaluates every safety invariant. Each guard is a read-only
+// probe recorded like a step under phase "guard". A failed guard stops the
+// drill before the next change unless its id was explicitly overridden; the
+// failed record stays in the chain either way.
+func (e *Engine) checkGuards(ctx context.Context, d *spec.Drill, ev *evidence.Writer, runID string) ([]Outcome, bool) {
+	var outs []Outcome
+	for _, g := range d.Spec.Guards {
+		name := "guard: " + g.ID
+		if g.Description != "" {
+			name = "guard: " + g.Description
+		}
+		s := spec.Step{
+			ID:      "guard:" + g.ID,
+			Name:    name,
+			Phase:   spec.PhaseGuard,
+			Target:  g.Target,
+			Risk:    spec.RiskLow,
+			Run:     g.Run,
+			Method:  g.Method,
+			Path:    g.Path,
+			Body:    g.Body,
+			Headers: g.Headers,
+			Expect:  g.Expect,
+			Timeout: g.Timeout,
+		}
+		o := e.executeOn(ctx, d, s, d.Spec.Targets[g.Target], ev, runID, e.opts.Out)
+		outs = append(outs, o)
+		if o.Status != StatusPassed {
+			if e.guards[g.ID] {
+				fmt.Fprintf(e.opts.Out, "  ! guard %s failed; continuing on --override-guard\n", g.ID)
+				continue
+			}
+			fmt.Fprintf(e.opts.Out, "  ! guard %s failed; refusing the next switch step\n", g.ID)
+			return outs, false
+		}
+	}
+	return outs, true
+}
+
 // executeOn is executeStep with the target supplied by the caller. Rollback
 // uses it to redirect an HTTP undo to the local shell, because reusing the
 // original Method/Path/Body would replay the change instead of undoing it.
-func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, target spec.Target, ev *evidence.Writer, runID string, out io.Writer) Outcome {
-	outcome := Outcome{Step: s, Target: target, StartedAt: time.Now()}
+func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, target spec.Target, ev *evidence.Writer, runID string, out io.Writer) (outcome Outcome) {
+	outcome = Outcome{Step: s, Target: target, StartedAt: time.Now()}
+	defer func() { outcome.FinishedAt = time.Now() }()
+	if s.Phase == spec.PhaseGuard {
+		id := strings.TrimPrefix(s.ID, "guard:")
+		outcome.Notes = map[string]string{"guard": id}
+		if e.guards[id] {
+			outcome.Notes["overridden"] = "true"
+		}
+	}
 
 	label := fmt.Sprintf("[%s] %s", s.Phase, s.Name)
 
@@ -348,6 +465,7 @@ func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, t
 		if required < 1 {
 			required = 1
 		}
+		approvalStart := time.Now()
 		fmt.Fprintf(out, "  %s approval required (%s risk, %d %s)\n",
 			text.Pad(label, 46), s.Risk, required, plural(required, "person", "people"))
 		seen := map[string]bool{}
@@ -355,12 +473,14 @@ func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, t
 		for i := 1; i <= required; i++ {
 			a, ok, err := e.approve(s, i, required)
 			if err != nil {
+				outcome.ApprovalWait = time.Since(approvalStart)
 				outcome.Status = StatusError
 				outcome.Err = err
 				e.record(ev, runID, outcome)
 				return outcome
 			}
 			if !ok {
+				outcome.ApprovalWait = time.Since(approvalStart)
 				outcome.Status = StatusSkipped
 				outcome.Err = errors.New("declined by operator")
 				fmt.Fprintf(out, "  %s skipped (declined)\n", text.Pad(label, 46))
@@ -379,12 +499,14 @@ func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, t
 			if seen[a.By] {
 				// Two entries from one person is one approval wearing a
 				// disguise; recording it as two would falsify the record.
+				outcome.ApprovalWait = time.Since(approvalStart)
 				outcome.Status = StatusError
 				outcome.Err = fmt.Errorf("approval %d/%d: %q already approved this step; approvers must be distinct", i, required, a.By)
 				e.record(ev, runID, outcome)
 				return outcome
 			}
 			if a.Fingerprint != "" && seenKey[a.Fingerprint] {
+				outcome.ApprovalWait = time.Since(approvalStart)
 				outcome.Status = StatusError
 				outcome.Err = fmt.Errorf("approval %d/%d: key %s already signed this step; approvers must be distinct", i, required, a.Fingerprint)
 				e.record(ev, runID, outcome)
@@ -397,6 +519,7 @@ func (e *Engine) executeOn(parent context.Context, d *spec.Drill, s spec.Step, t
 			outcome.Approvals = append(outcome.Approvals, a)
 			fmt.Fprintf(out, "  %s approved by %s (%d/%d)\n", text.Pad(label, 46), a.By, i, required)
 		}
+		outcome.ApprovalWait = time.Since(approvalStart)
 	}
 
 	exec, err := executor.Get(target.Executor)
@@ -562,9 +685,12 @@ func brief(err error) string {
 
 func (e *Engine) record(ev *evidence.Writer, runID string, out Outcome) {
 	res := out.Result
-	if len(out.Approvals) > 0 || out.Attempts > 1 {
-		meta := make(map[string]string, len(res.Meta)+2*len(out.Approvals)+2)
+	if len(out.Approvals) > 0 || out.Attempts > 1 || len(out.Notes) > 0 {
+		meta := make(map[string]string, len(res.Meta)+2*len(out.Approvals)+2+len(out.Notes))
 		for k, v := range res.Meta {
+			meta[k] = v
+		}
+		for k, v := range out.Notes {
 			meta[k] = v
 		}
 		// A polled step that only passed on attempt 12 should say so in the
@@ -587,9 +713,13 @@ func (e *Engine) record(ev *evidence.Writer, runID string, out Outcome) {
 		}
 		res.Meta = meta
 	}
-	path, err := ev.Append(out.Step, out.Target, res, out.Status, out.Err)
-	if err != nil {
-		fmt.Fprintf(e.opts.Out, "  ! evidence write failed: %v\n", err)
+	path := ""
+	if ev != nil {
+		var err error
+		path, err = ev.Append(out.Step, out.Target, res, out.Status, out.Err)
+		if err != nil {
+			fmt.Fprintf(e.opts.Out, "  ! evidence write failed: %v\n", err)
+		}
 	}
 	out.Evidence = path
 	if e.opts.Store != nil {
@@ -657,6 +787,24 @@ func (e *Engine) rollback(d *spec.Drill, sum *Summary, ev *evidence.Writer, runI
 	}
 }
 
+// Preflight runs only the drill's preflight steps. Preflight is a read-only
+// gate by contract, so this is the "has the environment drifted" check: it
+// writes no evidence, no run record, and touches nothing in spec.steps.
+func (e *Engine) Preflight(ctx context.Context, d *spec.Drill) ([]Outcome, bool) {
+	var outs []Outcome
+	for _, s := range d.Spec.Preflight {
+		if ctx.Err() != nil {
+			return outs, false
+		}
+		o := e.executeOn(ctx, d, s, d.Spec.Targets[s.Target], nil, "", e.opts.Out)
+		outs = append(outs, o)
+		if o.Status != StatusPassed && !s.ContinueOnError {
+			return outs, false
+		}
+	}
+	return outs, true
+}
+
 // Plan prints what a run would do without touching anything.
 func (e *Engine) Plan(d *spec.Drill) (*Summary, error) {
 	sum := &Summary{
@@ -674,6 +822,21 @@ func (e *Engine) Plan(d *spec.Drill) (*Summary, error) {
 	}
 	fmt.Fprintf(e.opts.Out, "objectives  RTO %s / RPO %s\n", orDash(sum.RTOObjective), orDash(sum.RPOObjective))
 	fmt.Fprintf(e.opts.Out, "rollback  %s\n\n", d.Spec.Rollback.Strategy)
+
+	if len(d.Spec.Guards) > 0 {
+		fmt.Fprintf(e.opts.Out, "guards (%d, checked before every switch step)\n", len(d.Spec.Guards))
+		for _, g := range d.Spec.Guards {
+			cmd := g.Run
+			if cmd == "" {
+				cmd = g.Method + " " + g.Path
+			}
+			fmt.Fprintf(e.opts.Out, "  %s %s %s\n",
+				text.Pad(text.Truncate(g.ID, 22), 22),
+				text.Pad(text.Truncate(targetAddress(d.Spec.Targets[g.Target]), 18), 18),
+				commandPreview(cmd, 64))
+		}
+		fmt.Fprintln(e.opts.Out)
+	}
 
 	groups := []struct {
 		label string
@@ -716,19 +879,24 @@ func (e *Engine) Plan(d *spec.Drill) (*Summary, error) {
 //
 // RTO is wall clock from the first switch action to the first passing verify.
 // That is the number an operator actually promises, not the sum of step times.
+// It uses the step's wall-clock finish, so time spent polling in waitFor
+// counts: a verify that took ninety seconds to converge took ninety seconds.
 func measure(sum *Summary) (rto, rpo time.Duration) {
 	var switchStart, recovered time.Time
 	rpo = -1
 
 	for _, o := range sum.Outcomes {
-		if o.Step.Phase == spec.PhaseRollback {
+		if o.Step.Phase == spec.PhaseRollback || o.Step.Phase == spec.PhaseGuard {
 			continue
 		}
 		if o.Step.Phase == spec.PhaseSwitch && switchStart.IsZero() {
 			switchStart = o.StartedAt
 		}
 		if o.Step.Phase == spec.PhaseVerify && o.Status == StatusPassed && recovered.IsZero() {
-			recovered = o.StartedAt.Add(o.Result.Duration)
+			recovered = o.FinishedAt
+			if recovered.IsZero() {
+				recovered = o.StartedAt.Add(o.Result.Duration)
+			}
 		}
 		if o.MeasuredRPO > rpo {
 			rpo = o.MeasuredRPO
@@ -738,6 +906,79 @@ func measure(sum *Summary) (rto, rpo time.Duration) {
 		rto = recovered.Sub(switchStart)
 	}
 	return rto, rpo
+}
+
+// segments splits the measured RTO into four phases that add up to it:
+//
+//	prepare    run start → first switch step (preflight, gates)
+//	authorize  waiting for human sign-off inside the RTO window
+//	switch     the switching work itself
+//	verify     from the last switch finishing to the first passing verify
+//
+// Targets come from objectives.rtoSegments; missing keys have no target.
+func segments(sum *Summary, d *spec.Drill) []Segment {
+	var firstSwitch, lastSwitchEnd, recovered time.Time
+	for _, o := range sum.Outcomes {
+		switch o.Step.Phase {
+		case spec.PhaseSwitch:
+			if firstSwitch.IsZero() || o.StartedAt.Before(firstSwitch) {
+				firstSwitch = o.StartedAt
+			}
+			end := o.FinishedAt
+			if end.IsZero() {
+				end = o.StartedAt.Add(o.Result.Duration)
+			}
+			if end.After(lastSwitchEnd) {
+				lastSwitchEnd = end
+			}
+		case spec.PhaseVerify:
+			if o.Status == StatusPassed && recovered.IsZero() {
+				recovered = o.FinishedAt
+				if recovered.IsZero() {
+					recovered = o.StartedAt.Add(o.Result.Duration)
+				}
+			}
+		}
+	}
+	if firstSwitch.IsZero() || recovered.IsZero() || !recovered.After(firstSwitch) {
+		return nil
+	}
+
+	var authorize time.Duration
+	for _, o := range sum.Outcomes {
+		if o.Step.Phase == spec.PhaseRollback || o.Step.Phase == spec.PhaseGuard {
+			continue
+		}
+		if o.ApprovalWait > 0 && !o.StartedAt.Before(firstSwitch) && !o.StartedAt.After(recovered) {
+			authorize += o.ApprovalWait
+		}
+	}
+	prepare := firstSwitch.Sub(sum.StartedAt)
+	if prepare < 0 {
+		prepare = 0
+	}
+	total := recovered.Sub(firstSwitch)
+	var verify time.Duration
+	if !lastSwitchEnd.IsZero() && lastSwitchEnd.After(firstSwitch) && recovered.After(lastSwitchEnd) {
+		verify = recovered.Sub(lastSwitchEnd)
+	}
+	switchDur := total - authorize - verify
+	if switchDur < 0 {
+		switchDur = 0
+	}
+
+	target := func(name string) time.Duration {
+		if d.Spec.Objectives.RTOSegments == nil {
+			return 0
+		}
+		return d.Spec.Objectives.RTOSegments[name].Std()
+	}
+	return []Segment{
+		{Name: spec.SegmentPrepare, Duration: prepare, Target: target(spec.SegmentPrepare)},
+		{Name: spec.SegmentAuthorize, Duration: authorize, Target: target(spec.SegmentAuthorize)},
+		{Name: spec.SegmentSwitch, Duration: switchDur, Target: target(spec.SegmentSwitch)},
+		{Name: spec.SegmentVerify, Duration: verify, Target: target(spec.SegmentVerify)},
+	}
 }
 
 func newRunID() string {

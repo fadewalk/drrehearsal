@@ -24,6 +24,14 @@ func toReport(sum *engine.Summary) report.Report {
 		RPO:          sum.RPO,
 		RPOObjective: sum.RPOObjective,
 		EvidenceDir:  sum.EvidenceDir,
+		Confidence:   sum.Confidence,
+		Assumptions:  sum.Assumptions,
+	}
+	for _, s := range sum.Segments {
+		r.Segments = append(r.Segments, report.Segment{Name: s.Name, Duration: s.Duration, Target: s.Target})
+	}
+	for _, c := range sum.Compliance {
+		r.Compliance = append(r.Compliance, report.Compliance{Framework: c.Framework, Level: c.Level})
 	}
 	for _, n := range sum.Notifications {
 		r.Notifications = append(r.Notifications, report.Notification{
@@ -50,9 +58,18 @@ func toReport(sum *engine.Summary) report.Report {
 	return r
 }
 
-// reportFromStore rebuilds a report from persisted history.
-func reportFromStore(run store.Run, steps []store.Step) report.Report {
-	return report.FromStore(run, steps)
+// reportFromStore rebuilds a report from persisted history, including the
+// RTO breakdown and drill metadata recorded at run time.
+func reportFromStore(st *store.Store, run store.Run, steps []store.Step) report.Report {
+	segs, err := st.GetSegments(run.ID)
+	if err != nil {
+		segs = nil
+	}
+	meta, err := st.GetRunMeta(run.ID)
+	if err != nil {
+		meta = store.RunMeta{}
+	}
+	return report.FromStore(run, steps, report.Extra{Segments: segs, Meta: meta})
 }
 
 func durationFromMillis(ms int64) time.Duration {

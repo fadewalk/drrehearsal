@@ -226,6 +226,26 @@ drrehearsal approve verify --drill examples/07-two-person-approval.yaml \
 
 `--yes` 与 `--approval` 互斥：自动通过意味着跳过闸门，不能和"我带了签名"一起用。带外审批没有引入 OIDC / OTP 服务；那需要身份提供方和网络，属于 v0.6 的可选审批服务。现在这版能在气隙环境里工作：票据和签名文件都是普通 JSON，U 盘拷过去也能验。
 
+## 跨工具证明：in-toto 证明导出
+
+前面那些签名和证据链都是 drrehearsal 自己的格式。想让不认识本工具的校验器也能判断"这次演练真的跑过、结果是什么"，用 `export --format in-toto`：
+
+```bash
+drrehearsal export <run-id> --format in-toto --out attestation.json
+drrehearsal export <run-id> --format in-toto --key ~/.drrehearsal/drrehearsal.key --out attestation.dsse.json
+drrehearsal verify-attestation attestation.dsse.json --pub ~/.drrehearsal/drrehearsal.key.pub
+```
+
+产出是 in-toto Statement v1：
+
+- `subject`：`drrehearsal-run/<run-id>`，digest 是证据链头哈希（它承诺了前面每一条记录）
+- `predicateType`：`https://drrehearsal.dev/attestation/v1`
+- `predicate`：run id、剧本名、状态、起止时间、RTO/RPO、步骤数、链头与记录数、证据签名信息、confidence / assumptions / compliance
+
+带 `--key` 时外面套一层 DSSE 信封（`payloadType: application/vnd.in-toto+json`，Ed25519 对 PAE 签名，`keyid` 是公钥指纹），可以交给读取 in-toto Statement / DSSE 的通用工具消费；不带 `--key` 就是一条未签名的 Statement。`verify-attestation` 对信封必须给 `--pub`：`keyid` 只是标签，签名验过才算数。
+
+和别的签名一样，这层证明有边界：它证明"这份证据链的摘要被某把钥匙签过"，不证明链里的步骤真的在目标系统上发生过——那要靠证据链、目标侧日志和评审共同支撑。
+
 ## 一次演练的完整动作
 
 ```bash
@@ -233,6 +253,7 @@ drrehearsal run drills/mysql-failover.yaml     # 跑，签字进证据
 drrehearsal verify <run-id>                    # 验链
 drrehearsal sign <run-id> --signer 文总         # 盖章
 drrehearsal export <run-id>                    # 打成一个可交付的 zip
+drrehearsal export <run-id> --format in-toto --key ~/.drrehearsal/drrehearsal.key  # 跨工具的 in-toto 证明
 ```
 
 导出包里带着公钥、签名、清单和 `verify.sh`，收到的人不需要装 `drrehearsal` 就能验。见[控制台与导出包](/console)。

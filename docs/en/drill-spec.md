@@ -29,10 +29,14 @@ metadata:
       level: "5"
   annotations:                        # optional free-form
     change-ticket: CHG-2026-1213
+  assumptions:                        # optional, what the drill takes for granted
+    - standby capacity equals production
+  confidence: high                    # optional: high | medium | low
 
 spec:
   targets: {...}
   objectives: {...}
+  guards: [...]        # optional, read-only invariants checked before every switch step
   preflight: [...]
   steps: [...]
   rollback: {...}
@@ -172,6 +176,31 @@ objectives:
 
 Both optional. When absent, the report shows the measured value without a
 verdict. When present, the run is marked failed if the measurement misses.
+
+### RTO segments
+
+The measured RTO is split into four segments that add up to it, shown in the
+terminal and HTML report:
+
+| Segment | Range |
+|---|---|
+| `prepare` | run start → first switch step (preflight, gates; before the RTO clock) |
+| `authorize` | time waiting for human sign-off inside the RTO window |
+| `switch` | the switching work itself |
+| `verify` | last switch finishing → first passing verify finishing |
+
+Set optional per-segment limits with `rtoSegments`:
+
+```yaml
+objectives:
+  rto: 10m
+  rtoSegments:
+    authorize: 2m   # waiting on sign-off is not a switching problem
+    verify: 2m
+```
+
+Segments are for display and target comparison only; pass/fail is still decided
+by the overall `rto` / `rpo`.
 
 ---
 
@@ -385,6 +414,37 @@ Delivery is deliberately unheroic:
   different claims.
 - **The body is a summary.** Run id, drill, status, RTO/RPO, step counts, evidence
   directory. No credentials, no full logs.
+
+## spec.guards
+
+`guards` are read-only invariant probes checked before every `switch` step.
+A guard must pass before the next change is allowed; when it fails the step is
+refused and, if anything already changed, completed steps are rolled back in
+reverse. Approval asks a person; a guard asks the system.
+
+```yaml
+guards:
+  - id: beijing-warm
+    description: do not shift traffic until Beijing is warm
+    target: gslb
+    method: GET
+    path: /v1/pools/app/beijing
+    expect:
+      status: 200
+      jsonPath:
+        $.state: warm
+```
+
+Fields are the same probe fields a step uses: `target` is required, `run` or
+`method` is needed, and `path` `body` `headers` `expect` `timeout` are optional.
+
+- Each guard is recorded in the evidence chain under `phase: guard` with step id
+  `guard:<id>`; guards are not counted in the step pass rate
+- A failed guard stops the drill before the next switch: earlier switches are
+  rolled back, later ones do not run
+- To continue past a failed guard explicitly, pass `--override-guard <id>`
+  (repeatable). The failed record stays, and evidence `meta` records
+  `guard: <id>` plus `overridden: "true"`
 
 ## spec.rollback
 
